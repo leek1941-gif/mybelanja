@@ -30,13 +30,33 @@
       { id: "utilities", name: "Utilities", emoji: "💡", color: "#8b5cf6" },
       { id: "dining", name: "Dining Out", emoji: "🍜", color: "#ef4444" },
       { id: "health", name: "Health", emoji: "🩺", color: "#06b6d4" },
-      { id: "shopping", name: "Shopping", emoji: "🛍️", color: "#ec4899" }
+      { id: "shopping", name: "Shopping", emoji: "🛍️", color: "#ec4899" },
+      { id: "cc-installment", name: "Credit Card Installment", emoji: "💳", color: "#6366f1" },
+      { id: "subscriptions", name: "Subscriptions & Bills", emoji: "📺", color: "#8b5cf6" },
+      { id: "housing", name: "Housing & Rent", emoji: "🏠", color: "#0ea5e9" },
+      { id: "insurance", name: "Insurance", emoji: "🛡️", color: "#14b8a6" },
+      { id: "education", name: "Education & Courses", emoji: "🎓", color: "#a855f7" },
+      { id: "travel", name: "Travel & Hotels", emoji: "✈️", color: "#0284c7" },
+      { id: "entertainment", name: "Entertainment & Leisure", emoji: "🎬", color: "#f43f5e" },
+      { id: "personal-care", name: "Personal Care & Fitness", emoji: "🏋️", color: "#ec4899" },
+      { id: "gifts", name: "Gifts & Donations", emoji: "🎁", color: "#eab308" },
+      { id: "pets", name: "Pets", emoji: "🐾", color: "#84cc16" },
+      { id: "taxes-fees", name: "Taxes & Fees", emoji: "🧾", color: "#64748b" },
+      { id: "savings-invest", name: "Savings & Investments", emoji: "📈", color: "#059669" }
     ];
 
     const EMOJI_CHOICES = ["📦", "☕", "🏠", "📱", "🎓", "🎁", "✈️", "🐾", "🏋️", "🎬", "🧾", "🌿"];
     const PALETTE = ["#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#14b8a6", "#f97316", "#6366f1"];
 
     const INCOME_SOURCES = ["Salary", "Dividends", "Net Income from Property Management"];
+    const PROPERTY_CHARGE_TYPES = [
+      "Home Loan",
+      "Assessment / Quit Rent",
+      "Maintenance / Sinking Fund",
+      "Repair & Renovation",
+      "Insurance & Takaful",
+      "Utility / Tax"
+    ];
 
     function currentMonthKey() {
       const now = new Date();
@@ -272,7 +292,16 @@
       const [entryType, setEntryType] = useState("spend");
       const [propSubTab, setPropSubTab] = useState("summary");
 
-      const [categories, setCategories] = useState(() => readStorage(CATEGORIES_KEY, DEFAULT_CATEGORIES));
+      const [categories, setCategories] = useState(() => {
+        const saved = readStorage(CATEGORIES_KEY, null);
+        if (!Array.isArray(saved) || saved.length === 0) return DEFAULT_CATEGORIES;
+        const byId = new Map(saved.map((c) => [c.id, c]));
+        DEFAULT_CATEGORIES.forEach((dc) => {
+          if (!byId.has(dc.id)) byId.set(dc.id, dc);
+        });
+        return Array.from(byId.values());
+      });
+      const [chargeType, setChargeType] = useState(PROPERTY_CHARGE_TYPES[0]);
       const [vault, setVault] = useState(() =>
         readStorage(STORAGE_KEY, {
           expenses: [],
@@ -429,11 +458,15 @@
           }));
           notify(`Saved rental ${formatRM(num)}`);
         } else if (entryType === "charge") {
+          const finalNote = note.trim() || chargeType;
           setVault((prev) => ({
             ...prev,
-            propertyCharges: [{ ...record, property: propertyName.trim() || "Property A" }, ...prev.propertyCharges]
+            propertyCharges: [
+              { ...record, chargeType, property: propertyName.trim() || "Property A", note: finalNote },
+              ...prev.propertyCharges
+            ]
           }));
-          notify(`Saved property charge ${formatRM(num)}`);
+          notify(`Saved ${chargeType} ${formatRM(num)}`);
         }
         setAmount("");
         setNote("");
@@ -503,7 +536,8 @@
           note: item.note || "",
           categoryId: item.categoryId || categories[0]?.id || "work-meal",
           source: item.source || INCOME_SOURCES[0],
-          property: item.property || "Property A"
+          property: item.property || "Property A",
+          chargeType: item.chargeType || PROPERTY_CHARGE_TYPES[0]
         });
       };
 
@@ -554,7 +588,15 @@
               ...prev,
               propertyCharges: prev.propertyCharges.map((it) =>
                 it.id === editingTx.id
-                  ? { ...it, date: editingTx.date, month: nextMonth, amount: num, note: trimmedNote, property: (editingTx.property || "Property A").trim() || "Property A" }
+                  ? {
+                      ...it,
+                      date: editingTx.date,
+                      month: nextMonth,
+                      amount: num,
+                      note: trimmedNote,
+                      property: (editingTx.property || "Property A").trim() || "Property A",
+                      chargeType: editingTx.chargeType || PROPERTY_CHARGE_TYPES[0]
+                    }
                   : it
               )
             };
@@ -679,7 +721,7 @@
               <div>
                 <h1 className="text-xl font-extrabold tracking-tight text-slate-900">MyBelanja</h1>
                 <p className="text-xs text-slate-500">
-                  {userName ? `${userName} • ` : ""}Clean Personal &amp; Property Vault • {selectedMonth}
+                  {userName ? `${userName} • ` : ""}Snap Bills, Log Rent, Stay Sharp • {selectedMonth}
                 </p>
               </div>
               <input
@@ -854,7 +896,7 @@
                 </select>
               )}
 
-              {(entryType === "rental" || entryType === "charge") && (
+              {entryType === "rental" && (
                 <input
                   type="text"
                   value={propertyName}
@@ -862,6 +904,25 @@
                   placeholder="Property name (e.g. Condo A)"
                   className="sm:col-span-3 px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
                 />
+              )}
+
+              {entryType === "charge" && (
+                <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={propertyName}
+                    onChange={(e) => setPropertyName(e.target.value)}
+                    placeholder="Property (e.g. Condo A)"
+                    className="px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                  <select
+                    value={chargeType}
+                    onChange={(e) => setChargeType(e.target.value)}
+                    className="px-2.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                  >
+                    {PROPERTY_CHARGE_TYPES.map((ct) => <option key={ct} value={ct}>{ct}</option>)}
+                  </select>
+                </div>
               )}
 
               <input
@@ -1145,7 +1206,7 @@
                     monthCharges.map((c) => (
                       <div key={c.id} className="flex items-center justify-between gap-3 p-3.5 text-sm">
                         <div>
-                          <div className="font-bold text-slate-900">{c.property}</div>
+                          <div className="font-bold text-slate-900">{c.property} • {c.chargeType || "Charge"}</div>
                           <div className="text-xs text-slate-500">{c.date} • {c.note || "Charge"}</div>
                         </div>
                         <div className="flex items-center gap-3">
@@ -1367,6 +1428,19 @@
                       onChange={(e) => setEditingTx((prev) => ({ ...prev, property: e.target.value }))}
                       className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
                     />
+                  </label>
+                )}
+
+                {editingTx.kind === "charge" && (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-slate-600">Charge Type</span>
+                    <select
+                      value={editingTx.chargeType || PROPERTY_CHARGE_TYPES[0]}
+                      onChange={(e) => setEditingTx((prev) => ({ ...prev, chargeType: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      {PROPERTY_CHARGE_TYPES.map((ct) => <option key={ct} value={ct}>{ct}</option>)}
+                    </select>
                   </label>
                 )}
 
