@@ -8,7 +8,6 @@
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
 </head>
 <body class="bg-slate-50 text-slate-900">
   <div id="root"></div>
@@ -23,7 +22,6 @@
     const DEV_PASSCODE_STORAGE_KEY = 'mybelanja_dev_passcode_v1';
     const DEFAULT_DEV_PASSCODE = 'DEV888';
     const SHARE_URL_STORAGE_KEY = 'mybelanja_share_url_v1';
-    const DEFAULT_SHARE_URL = 'https://mybelanja.app';
 
     const EXPENSE_CATEGORIES = [
       { id: 'work_meal', label: '🍛 Work Day Meal' },
@@ -96,7 +94,7 @@
           const href = window.location?.href || '';
           if (href.startsWith('https://') && !href.includes('scf.usercontent.goog')) return href;
         } catch {}
-        return DEFAULT_SHARE_URL;
+        return '';
       });
       const [showShareModal, setShowShareModal] = useState(false);
 
@@ -188,7 +186,7 @@
                   value={passcodeInput}
                   onChange={(e) => setPasscodeInput(e.target.value.replace(/\D/g, '').slice(0, 6))}
                   placeholder="••••••"
-                  className="w-full px-3.5 py-2.5 pr-10 rounded-xl bg-slate-950 border border-slate-700 text-sm tracking-widest"
+                  className="w-full px-3.5 py-2.5 pr-12 rounded-xl bg-slate-950 border border-slate-700 text-sm tracking-widest"
                 />
                 <button
                   type="button"
@@ -464,7 +462,7 @@
                   type="url"
                   value={shareUrl}
                   onChange={(e) => { setShareUrl(e.target.value); writeStorage(SHARE_URL_STORAGE_KEY, e.target.value); }}
-                  placeholder="https://your-live-link.example"
+                  placeholder="https://<username>.github.io/mybelanja/"
                   className="w-full px-3 py-2 rounded-xl border border-slate-300"
                 />
                 <pre className="whitespace-pre-wrap bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-[11px] font-sans">
