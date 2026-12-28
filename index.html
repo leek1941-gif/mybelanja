@@ -1,76 +1,47 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MyBelanja</title>
+  <title>MyBelanja — Expense &amp; Property Tracker</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
-  <script src="https://accounts.google.com/gsi/client" async defer></script>
   <style>
-    body { font-family: Inter, system-ui, -apple-system, sans-serif; }
+    body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   </style>
 </head>
-<body class="bg-slate-50 text-slate-900">
+<body class="bg-slate-100 text-slate-900 min-h-screen">
   <div id="root"></div>
 
   <script type="text/babel">
-    const { useEffect, useMemo, useRef, useState } = React;
+    const { useState, useEffect, useMemo, useRef } = React;
 
-    const STORAGE_VAULT_KEY = 'mybelanja_private_vault_v2';
-    const STORAGE_CATEGORIES_KEY = 'mybelanja_custom_categories_v1';
-    const STORAGE_DRIVE_EMAIL_KEY = 'mybelanja_drive_email_v1';
-    const STORAGE_DRIVE_CLIENT_KEY = 'mybelanja_drive_client_id_v1';
+    const STORAGE_KEY = "mybelanja_vault_v1";
+    const CATEGORIES_KEY = "mybelanja_categories_v1";
 
     const DEFAULT_CATEGORIES = [
-      { id: 'work_meal', label: 'Work Day Meal', emoji: '🍛', color: '#f59e0b' },
-      { id: 'groceries', label: 'Groceries', emoji: '🛒', color: '#10b981' },
-      { id: 'pastries', label: 'Breakfast Pastries', emoji: '🥐', color: '#eab308' },
-      { id: 'fnb', label: 'Food & Beverage', emoji: '🍜', color: '#ef4444' },
-      { id: 'transport', label: 'Transport & Fuel', emoji: '🚗', color: '#3b82f6' },
-      { id: 'bills', label: 'Bills & Utilities', emoji: '💡', color: '#8b5cf6' },
-      { id: 'shopping', label: 'Shopping', emoji: '🛍️', color: '#ec4899' },
-      { id: 'others', label: 'Others', emoji: '📦', color: '#64748b' }
+      { id: "work-meal", name: "Work Day Meal", emoji: "🍱", color: "#f59e0b" },
+      { id: "groceries", name: "Groceries", emoji: "🛒", color: "#10b981" },
+      { id: "transport", name: "Transport", emoji: "🚗", color: "#3b82f6" },
+      { id: "utilities", name: "Utilities", emoji: "💡", color: "#8b5cf6" },
+      { id: "dining", name: "Dining Out", emoji: "🍜", color: "#ef4444" },
+      { id: "health", name: "Health", emoji: "🩺", color: "#06b6d4" },
+      { id: "shopping", name: "Shopping", emoji: "🛍️", color: "#ec4899" }
     ];
 
-    const EMOJI_CHOICES = ['🧋', '🐾', '🏋️', '💊', '🎁', '✈️', '📚', '🎮', '🧹', '💈'];
-    const PALETTE = ['#06b6d4', '#84cc16', '#f97316', '#a855f7', '#14b8a6', '#e11d48', '#6366f1'];
+    const EMOJI_CHOICES = ["📦", "☕", "🏠", "📱", "🎓", "🎁", "✈️", "🐾", "🏋️", "🎬", "🧾", "🌿"];
+    const PALETTE = ["#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#14b8a6", "#f97316", "#6366f1"];
+
+    const INCOME_SOURCES = ["Salary", "Dividends", "Net Income from Property Management"];
 
     function currentMonthKey() {
-      const d = new Date();
-      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
     }
 
-    function formatRM(val) {
-      const n = Number(val) || 0;
-      return `RM ${n.toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-    }
-
-    function makeDemoVault(monthKey) {
-      const m = monthKey || currentMonthKey();
-      return {
-        incomes: [
-          { id: 'inc-1', date: `${m}-01`, amount: 7800, type: 'Salary', label: 'Monthly Salary' },
-          { id: 'inc-2', date: `${m}-10`, amount: 640, type: 'Dividends', label: 'ASB / ETF Dividend' }
-        ],
-        expenses: [
-          { id: 'exp-1', date: `${m}-03`, amount: 310, category: 'work_meal', label: 'Kopitiam Lunch' },
-          { id: 'exp-2', date: `${m}-06`, amount: 520, category: 'groceries', label: '99 Speedmart & Lotus' },
-          { id: 'exp-3', date: `${m}-09`, amount: 145, category: 'pastries', label: 'FamilyMart Buns' },
-          { id: 'exp-4', date: `${m}-12`, amount: 360, category: 'transport', label: 'RON95 Petrol' },
-          { id: 'exp-5', date: `${m}-15`, amount: 280, category: 'bills', label: 'TNB & Fibre' }
-        ],
-        propertyRecords: [
-          { id: 'prop-1', date: `${m}-02`, amount: 2200, kind: 'income', type: 'Rental', unit: 'Condo A', label: 'Tenant Rent' },
-          { id: 'prop-2', date: `${m}-05`, amount: 320, kind: 'charge', type: 'Management Fee', unit: 'Condo A', label: 'JMB Maintenance' },
-          { id: 'prop-3', date: `${m}-08`, amount: 140, kind: 'charge', type: 'IWK', unit: 'Condo A', label: 'Sewerage Charge' }
-        ]
-      };
-    }
-
-    function readJson(key, fallback) {
+    function readStorage(key, fallback) {
       try {
         const raw = localStorage.getItem(key);
         return raw ? JSON.parse(raw) : fallback;
@@ -79,94 +50,121 @@
       }
     }
 
-    function PieChart({ slices, selectedKey, onSelect, emptyLabel = 'No data to chart' }) {
+    function writeStorage(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {}
+    }
+
+    function formatRM(num) {
+      return `RM ${(Number(num) || 0).toLocaleString("en-MY", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      })}`;
+    }
+
+    function polarToCartesian(cx, cy, r, angleInDegrees) {
+      const angleInRadians = ((angleInDegrees - 90) * Math.PI) / 180.0;
+      return {
+        x: cx + r * Math.cos(angleInRadians),
+        y: cy + r * Math.sin(angleInRadians)
+      };
+    }
+
+    function describeArc(cx, cy, r, startAngle, endAngle) {
+      const start = polarToCartesian(cx, cy, r, endAngle);
+      const end = polarToCartesian(cx, cy, r, startAngle);
+      const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
+      return [
+        "M", cx, cy,
+        "L", start.x, start.y,
+        "A", r, r, 0, largeArcFlag, 0, end.x, end.y,
+        "Z"
+      ].join(" ");
+    }
+
+    function PieChart({ slices, selectedKey, onSelect }) {
       const total = slices.reduce((sum, s) => sum + (Number(s.value) || 0), 0);
-      if (!total) {
+      if (!total || slices.length === 0) {
         return (
-          <div className="h-56 flex items-center justify-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-dashed border-slate-200">
-            {emptyLabel}
+          <div className="flex flex-col items-center justify-center py-10 text-slate-400 text-sm border border-dashed border-slate-200 rounded-2xl">
+            No data for this view yet.
           </div>
         );
       }
 
-      let cumulative = 0;
-      const radius = 72;
-      const cx = 90;
-      const cy = 90;
-
-      const polarToCartesian = (angleDeg) => {
-        const rad = ((angleDeg - 90) * Math.PI) / 180;
-        return {
-          x: cx + radius * Math.cos(rad),
-          y: cy + radius * Math.sin(rad)
-        };
-      };
-
-      const activeSlice = slices.find((s) => s.key === selectedKey);
+      let currentAngle = 0;
+      const segments = slices
+        .filter((s) => Number(s.value) > 0)
+        .map((s) => {
+          const sliceAngle = (Number(s.value) / total) * 360;
+          const startAngle = currentAngle;
+          const endAngle = currentAngle + sliceAngle;
+          currentAngle = endAngle;
+          return { ...s, startAngle, endAngle, pct: (Number(s.value) / total) * 100 };
+        });
 
       return (
-        <div className="flex flex-col sm:flex-row items-center gap-5">
-          <svg viewBox="0 0 180 180" className="w-48 h-48 shrink-0">
-            {slices.map((s) => {
-              const val = Number(s.value) || 0;
-              if (val <= 0) return null;
-              const startAngle = (cumulative / total) * 360;
-              cumulative += val;
-              const endAngle = (cumulative / total) * 360;
-              const isFull = slices.filter((x) => x.value > 0).length === 1;
-              const isSelected = selectedKey === s.key;
-
-              const start = polarToCartesian(startAngle);
-              const end = polarToCartesian(endAngle);
-              const largeArc = endAngle - startAngle > 180 ? 1 : 0;
-
-              const d = isFull
-                ? `M ${cx} ${cy - radius} A ${radius} ${radius} 0 1 1 ${cx - 0.01} ${cy - radius} Z`
-                : `M ${cx} ${cy} L ${start.x} ${start.y} A ${radius} ${radius} 0 ${largeArc} 1 ${end.x} ${end.y} Z`;
-
-              return (
-                <path
-                  key={s.key}
-                  d={d}
-                  fill={s.color}
-                  stroke="#ffffff"
-                  strokeWidth={isSelected ? '3' : '1.5'}
-                  opacity={selectedKey && !isSelected ? 0.55 : 1}
-                  className="cursor-pointer transition-opacity hover:opacity-90"
-                  onClick={() => onSelect(isSelected ? null : s.key)}
-                />
-              );
-            })}
-            <circle cx={cx} cy={cy} r="36" fill="#ffffff" />
-            <text x={cx} y={cy - 4} textAnchor="middle" className="fill-slate-500 text-[9px] font-bold">
-              {activeSlice ? activeSlice.label.slice(0, 12) : 'TOTAL'}
+        <div className="flex flex-col md:flex-row items-center gap-6">
+          <svg viewBox="0 0 220 220" className="w-52 h-52 shrink-0">
+            {segments.length === 1 ? (
+              <circle
+                cx="110"
+                cy="110"
+                r="96"
+                fill={segments[0].color}
+                className="cursor-pointer transition-opacity hover:opacity-90"
+                onClick={() => onSelect(segments[0].key)}
+              />
+            ) : (
+              segments.map((seg) => {
+                const isSelected = selectedKey === seg.key;
+                const d = describeArc(110, 110, isSelected ? 102 : 94, seg.startAngle, seg.endAngle);
+                return (
+                  <path
+                    key={seg.key}
+                    d={d}
+                    fill={seg.color}
+                    stroke="#ffffff"
+                    strokeWidth="2"
+                    className="cursor-pointer transition-all hover:opacity-90"
+                    onClick={() => onSelect(seg.key)}
+                  />
+                );
+              })
+            )}
+            <circle cx="110" cy="110" r="46" fill="#ffffff" />
+            <text x="110" y="106" textAnchor="middle" className="fill-slate-500 text-[10px] font-semibold">
+              TOTAL
             </text>
-            <text x={cx} y={cy + 10} textAnchor="middle" className="fill-slate-900 text-[10px] font-black">
-              {Math.round(activeSlice ? activeSlice.value : total)}
+            <text x="110" y="122" textAnchor="middle" className="fill-slate-900 text-[11px] font-extrabold">
+              {total >= 1000 ? `${(total / 1000).toFixed(1)}k` : total.toFixed(0)}
             </text>
           </svg>
 
-          <div className="flex-1 w-full space-y-1.5">
-            {slices.map((s) => {
-              const pct = total ? ((s.value / total) * 100).toFixed(1) : '0.0';
-              const active = selectedKey === s.key;
+          <div className="flex-1 w-full space-y-2">
+            {segments.map((seg) => {
+              const active = selectedKey === seg.key;
               return (
                 <button
-                  key={s.key}
+                  key={seg.key}
                   type="button"
-                  onClick={() => onSelect(active ? null : s.key)}
-                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-xs transition ${
+                  onClick={() => onSelect(seg.key)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-left transition ${
                     active
-                      ? 'bg-emerald-50 border-emerald-500 font-black'
-                      : 'bg-white border-slate-200 hover:bg-slate-50 font-semibold'
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200"
                   }`}
                 >
-                  <span className="flex items-center gap-2 truncate">
-                    <span className="w-3 h-3 rounded-full shrink-0" style={{ backgroundColor: s.color }} />
-                    <span className="truncate">{s.emoji ? `${s.emoji} ` : ''}{s.label}</span>
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full inline-block shrink-0"
+                      style={{ backgroundColor: seg.color }}
+                    />
+                    {seg.label}
                   </span>
-                  <span className="ml-2 shrink-0">
-                    {formatRM(s.value)} <span className="text-slate-400">({pct}%)</span>
+                  <span className="text-xs font-bold">
+                    {formatRM(seg.value)} ({seg.pct.toFixed(1)}%)
                   </span>
                 </button>
               );
@@ -177,699 +175,761 @@
     }
 
     function App() {
-      const [selectedMonth, setSelectedMonth] = useState(() => currentMonthKey());
-      const [activeTab, setActiveTab] = useState('overview');
-      const [propSubTab, setPropSubTab] = useState('summary');
+      const [selectedMonth, setSelectedMonth] = useState(currentMonthKey());
+      const [activeTab, setActiveTab] = useState("overview");
+      const [entryType, setEntryType] = useState("spend");
+      const [propSubTab, setPropSubTab] = useState("summary");
 
-      const [categories, setCategories] = useState(() =>
-        readJson(STORAGE_CATEGORIES_KEY, DEFAULT_CATEGORIES)
+      const [categories, setCategories] = useState(() => readStorage(CATEGORIES_KEY, DEFAULT_CATEGORIES));
+      const [vault, setVault] = useState(() =>
+        readStorage(STORAGE_KEY, {
+          expenses: [],
+          incomes: [],
+          propertyRentals: [],
+          propertyCharges: []
+        })
       );
-      const [vault, setVault] = useState(() => {
-        const loaded = readJson(STORAGE_VAULT_KEY, null);
-        return loaded || makeDemoVault(currentMonthKey());
-      });
 
-      const [entryMode, setEntryMode] = useState('expense');
-      const [amount, setAmount] = useState('');
-      const [label, setLabel] = useState('');
-      const [categoryId, setCategoryId] = useState('work_meal');
-      const [incomeType, setIncomeType] = useState('Salary');
-      const [propUnit, setPropUnit] = useState('Condo A');
-      const [propChargeType, setPropChargeType] = useState('Management Fee');
+      // Quick entry state
+      const [amount, setAmount] = useState("");
+      const [categoryId, setCategoryId] = useState(DEFAULT_CATEGORIES[0].id);
+      const [incomeSource, setIncomeSource] = useState(INCOME_SOURCES[0]);
+      const [propertyName, setPropertyName] = useState("");
+      const [note, setNote] = useState("");
 
-      const [newCatName, setNewCatName] = useState('');
-      const [newCatEmoji, setNewCatEmoji] = useState('🧋');
+      // New category builder
+      const [newCatName, setNewCatName] = useState("");
+      const [newCatEmoji, setNewCatEmoji] = useState("📦");
+      const [showCatForm, setShowCatForm] = useState(false);
 
-      const [overviewChartMode, setOverviewChartMode] = useState('income_vs_spend');
-      const [selectedSliceKey, setSelectedSliceKey] = useState(null);
-      const [selectedCategoryKey, setSelectedCategoryKey] = useState(null);
-      const [selectedPropSliceKey, setSelectedPropSliceKey] = useState(null);
+      // Pie drill-down state
+      const [overviewLevel, setOverviewLevel] = useState("root"); // root | categories | items
+      const [selectedSlice, setSelectedSlice] = useState(null);
+      const [selectedCategory, setSelectedCategory] = useState(null);
+      const [propSlice, setPropSlice] = useState(null); // rental | charges
 
-      const [driveEmail, setDriveEmail] = useState(
-        () => localStorage.getItem(STORAGE_DRIVE_EMAIL_KEY) || 'ahhock@gmail.com'
-      );
-      const [driveClientId, setDriveClientId] = useState(
-        () => localStorage.getItem(STORAGE_DRIVE_CLIENT_KEY) || ''
-      );
-      const [driveConnected, setDriveConnected] = useState(false);
-      const [toast, setToast] = useState('');
+      const [lastBackupAt, setLastBackupAt] = useState(() => readStorage("mybelanja_last_backup_v1", ""));
+      const [toast, setToast] = useState("");
+      const cameraInputRef = useRef(null);
+      const importInputRef = useRef(null);
 
-      const cameraRef = useRef(null);
-
-      useEffect(() => {
-        try { localStorage.setItem(STORAGE_VAULT_KEY, JSON.stringify(vault)); } catch {}
-      }, [vault]);
-
-      useEffect(() => {
-        try { localStorage.setItem(STORAGE_CATEGORIES_KEY, JSON.stringify(categories)); } catch {}
-      }, [categories]);
+      useEffect(() => { writeStorage(STORAGE_KEY, vault); }, [vault]);
+      useEffect(() => { writeStorage(CATEGORIES_KEY, categories); }, [categories]);
 
       const notify = (msg) => {
         setToast(msg);
-        clearTimeout(window.__mbToast);
-        window.__mbToast = setTimeout(() => setToast(''), 2800);
+        setTimeout(() => setToast((curr) => (curr === msg ? "" : curr)), 3200);
       };
 
-      const isDecember = selectedMonth.endsWith('-12');
-      const selectedYear = selectedMonth.slice(0, 4);
+      const isDecember = selectedMonth.endsWith("-12");
 
-      const monthData = useMemo(() => {
-        const incomes = vault.incomes.filter((i) => (i.date || '').startsWith(selectedMonth));
-        const expenses = vault.expenses.filter((e) => (e.date || '').startsWith(selectedMonth));
-        const props = vault.propertyRecords.filter((p) => (p.date || '').startsWith(selectedMonth));
+      const monthExpenses = useMemo(
+        () => vault.expenses.filter((e) => e.month === selectedMonth),
+        [vault.expenses, selectedMonth]
+      );
+      const monthIncomes = useMemo(
+        () => vault.incomes.filter((i) => i.month === selectedMonth),
+        [vault.incomes, selectedMonth]
+      );
+      const monthRentals = useMemo(
+        () => vault.propertyRentals.filter((r) => r.month === selectedMonth),
+        [vault.propertyRentals, selectedMonth]
+      );
+      const monthCharges = useMemo(
+        () => vault.propertyCharges.filter((c) => c.month === selectedMonth),
+        [vault.propertyCharges, selectedMonth]
+      );
 
-        const rentalIncome = props
-          .filter((p) => p.kind === 'income')
-          .reduce((s, p) => s + (Number(p.amount) || 0), 0);
-        const propCharges = props
-          .filter((p) => p.kind === 'charge')
-          .reduce((s, p) => s + (Number(p.amount) || 0), 0);
-        const netPropertyIncome = rentalIncome - propCharges;
+      const totalRental = useMemo(
+        () => monthRentals.reduce((s, r) => s + Number(r.amount || 0), 0),
+        [monthRentals]
+      );
+      const totalCharges = useMemo(
+        () => monthCharges.reduce((s, c) => s + Number(c.amount || 0), 0),
+        [monthCharges]
+      );
+      const netPropertyIncome = totalRental - totalCharges;
 
-        const baseIncome = incomes.reduce((s, i) => s + (Number(i.amount) || 0), 0);
-        const totalIncome = baseIncome + netPropertyIncome;
-        const totalSpend = expenses.reduce((s, e) => s + (Number(e.amount) || 0), 0);
+      const totalDirectIncome = useMemo(
+        () => monthIncomes.reduce((s, i) => s + Number(i.amount || 0), 0),
+        [monthIncomes]
+      );
+      const totalIncome = totalDirectIncome + netPropertyIncome;
+      const totalSpending = useMemo(
+        () => monthExpenses.reduce((s, e) => s + Number(e.amount || 0), 0),
+        [monthExpenses]
+      );
 
-        const byCategory = {};
-        expenses.forEach((e) => {
-          const k = e.category || 'others';
-          byCategory[k] = (byCategory[k] || 0) + (Number(e.amount) || 0);
+      const categoryMap = useMemo(() => {
+        const map = {};
+        categories.forEach((c) => { map[c.id] = c; });
+        return map;
+      }, [categories]);
+
+      const categoryTotals = useMemo(() => {
+        const map = {};
+        monthExpenses.forEach((e) => {
+          const cid = e.categoryId || categories[0]?.id || "work-meal";
+          map[cid] = (map[cid] || 0) + Number(e.amount || 0);
         });
+        return Object.entries(map)
+          .map(([cid, value]) => {
+            const cat = categoryMap[cid] || { id: cid, name: cid, emoji: "🧾", color: "#64748b" };
+            return { key: cid, label: `${cat.emoji} ${cat.name}`, value, color: cat.color };
+          })
+          .sort((a, b) => b.value - a.value);
+      }, [monthExpenses, categoryMap, categories]);
 
-        return {
-          incomes,
-          expenses,
-          props,
-          rentalIncome,
-          propCharges,
-          netPropertyIncome,
-          baseIncome,
-          totalIncome,
-          totalSpend,
-          byCategory
-        };
-      }, [vault, selectedMonth]);
-
-      const handleCreateCategory = (e) => {
+      const handleAddCategory = (e) => {
         e.preventDefault();
-        const clean = newCatName.trim();
-        if (!clean) return notify('Enter a category name.');
-        const id = `cat_${Date.now()}`;
+        const trimmed = newCatName.trim();
+        if (!trimmed) return;
+        const id = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`;
         const color = PALETTE[categories.length % PALETTE.length];
-        const next = [...categories, { id, label: clean, emoji: newCatEmoji, color }];
+        const next = [...categories, { id, name: trimmed, emoji: newCatEmoji || "📦", color }];
         setCategories(next);
         setCategoryId(id);
-        setNewCatName('');
-        notify(`Added ${newCatEmoji} ${clean} — auto-synced to pie chart.`);
+        setNewCatName("");
+        setShowCatForm(false);
+        notify(`Added category ${newCatEmoji} ${trimmed}`);
       };
 
       const handleSubmitEntry = (e) => {
         e.preventDefault();
         const num = parseFloat(amount);
-        if (!Number.isFinite(num) || num <= 0) return notify('Enter a valid RM amount.');
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-        const date = `${selectedMonth}-15`;
-
-        if (entryMode === 'expense') {
-          setVault((v) => ({
-            ...v,
-            expenses: [{ id, date, amount: num, category: categoryId, label: label.trim() || 'Spend' }, ...v.expenses]
-          }));
-          setSelectedSliceKey(categoryId);
-        } else if (entryMode === 'income') {
-          setVault((v) => ({
-            ...v,
-            incomes: [{ id, date, amount: num, type: incomeType, label: label.trim() || incomeType }, ...v.incomes]
-          }));
-        } else if (entryMode === 'property_income') {
-          setVault((v) => ({
-            ...v,
-            propertyRecords: [
-              { id, date, amount: num, kind: 'income', type: 'Rental', unit: propUnit.trim() || 'Unit 1', label: label.trim() || 'Rental' },
-              ...v.propertyRecords
-            ]
-          }));
-        } else {
-          setVault((v) => ({
-            ...v,
-            propertyRecords: [
-              { id, date, amount: num, kind: 'charge', type: propChargeType, unit: propUnit.trim() || 'Unit 1', label: label.trim() || propChargeType },
-              ...v.propertyRecords
-            ]
-          }));
+        if (!num || num <= 0) {
+          notify("Enter a valid amount greater than 0.");
+          return;
         }
+        const record = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          month: selectedMonth,
+          date: new Date().toISOString().slice(0, 10),
+          amount: num,
+          note: note.trim()
+        };
 
-        setAmount('');
-        setLabel('');
-        notify('Entry saved.');
+        if (entryType === "spend") {
+          setVault((prev) => ({
+            ...prev,
+            expenses: [{ ...record, categoryId }, ...prev.expenses]
+          }));
+          notify(`Saved spend ${formatRM(num)}`);
+        } else if (entryType === "income") {
+          setVault((prev) => ({
+            ...prev,
+            incomes: [{ ...record, source: incomeSource }, ...prev.incomes]
+          }));
+          notify(`Saved ${incomeSource} ${formatRM(num)}`);
+        } else if (entryType === "rental") {
+          setVault((prev) => ({
+            ...prev,
+            propertyRentals: [{ ...record, property: propertyName.trim() || "Property A" }, ...prev.propertyRentals]
+          }));
+          notify(`Saved rental ${formatRM(num)}`);
+        } else if (entryType === "charge") {
+          setVault((prev) => ({
+            ...prev,
+            propertyCharges: [{ ...record, property: propertyName.trim() || "Property A" }, ...prev.propertyCharges]
+          }));
+          notify(`Saved property charge ${formatRM(num)}`);
+        }
+        setAmount("");
+        setNote("");
       };
 
-      const handleReceiptSnap = (e) => {
+      const handleCameraCapture = (e) => {
         const file = e.target.files?.[0];
         if (!file) return;
-        setLabel(file.name.replace(/\.[^.]+$/, '').slice(0, 28) || 'Receipt Snap');
-        setEntryMode('expense');
-        notify('Receipt captured (discarded after pre-fill). Enter RM total & submit.');
-        e.target.value = '';
+        const baseName = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+        if (!note) setNote(baseName || "Receipt");
+        setEntryType("spend");
+        notify("Receipt attached for quick entry (photo is not stored).");
+        e.target.value = "";
       };
 
-      const overviewSlices = useMemo(() => {
-        if (overviewChartMode === 'income_vs_spend') {
-          return [
-            { key: 'income', label: 'Income (incl. Net Rental)', value: monthData.totalIncome, color: '#10b981' },
-            { key: 'spend', label: 'Spending', value: monthData.totalSpend, color: '#ef4444' }
-          ];
-        }
-        return Object.entries(monthData.byCategory).map(([k, val]) => {
-          const meta = categories.find((c) => c.id === k) || { label: k, emoji: '📦', color: '#64748b' };
-          return { key: k, label: meta.label, emoji: meta.emoji, value: val, color: meta.color };
+      const handleExportJson = () => {
+        const nowIso = new Date().toISOString();
+        const payload = { exportedAt: nowIso, categories, vault };
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `mybelanja-backup-${selectedMonth}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setLastBackupAt(nowIso);
+        writeStorage("mybelanja_last_backup_v1", nowIso);
+        notify("Downloaded JSON backup.");
+      };
+
+      const handleImportJson = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || "{}"));
+            if (parsed.vault) {
+              setVault({
+                expenses: Array.isArray(parsed.vault.expenses) ? parsed.vault.expenses : [],
+                incomes: Array.isArray(parsed.vault.incomes) ? parsed.vault.incomes : [],
+                propertyRentals: Array.isArray(parsed.vault.propertyRentals) ? parsed.vault.propertyRentals : [],
+                propertyCharges: Array.isArray(parsed.vault.propertyCharges) ? parsed.vault.propertyCharges : []
+              });
+            }
+            if (Array.isArray(parsed.categories) && parsed.categories.length > 0) {
+              setCategories(parsed.categories);
+            }
+            notify("Restored backup successfully.");
+          } catch {
+            notify("Invalid JSON backup file.");
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = "";
+      };
+
+      const overviewRootSlices = [
+        { key: "income", label: "Income", value: totalIncome, color: "#10b981" },
+        { key: "spending", label: "Spending", value: totalSpending, color: "#ef4444" }
+      ];
+
+      const propertySlices = [
+        { key: "rental", label: "Rental Income", value: totalRental, color: "#10b981" },
+        { key: "charges", label: "Property Charges", value: totalCharges, color: "#f97316" }
+      ];
+
+      const groupedPropertyRentals = useMemo(() => {
+        const map = {};
+        monthRentals.forEach((r) => {
+          const prop = r.property || "Property A";
+          if (!map[prop]) map[prop] = { total: 0, items: [] };
+          map[prop].total += Number(r.amount || 0);
+          map[prop].items.push(r);
         });
-      }, [overviewChartMode, monthData, categories]);
+        return Object.entries(map);
+      }, [monthRentals]);
 
-      const categorySlices = useMemo(
-        () =>
-          Object.entries(monthData.byCategory).map(([k, val]) => {
-            const meta = categories.find((c) => c.id === k) || { label: k, emoji: '📦', color: '#64748b' };
-            return { key: k, label: meta.label, emoji: meta.emoji, value: val, color: meta.color };
-          }),
-        [monthData.byCategory, categories]
-      );
+      const groupedPropertyCharges = useMemo(() => {
+        const map = {};
+        monthCharges.forEach((c) => {
+          const prop = c.property || "Property A";
+          if (!map[prop]) map[prop] = { total: 0, items: [] };
+          map[prop].total += Number(c.amount || 0);
+          map[prop].items.push(c);
+        });
+        return Object.entries(map);
+      }, [monthCharges]);
 
-      const propSlices = useMemo(
-        () => [
-          { key: 'rental', label: 'Rental Income', value: monthData.rentalIncome, color: '#10b981' },
-          { key: 'charges', label: 'Property Charges', value: monthData.propCharges, color: '#f43f5e' }
-        ],
-        [monthData]
-      );
-
-      const drillDownItems = useMemo(() => {
-        if (overviewChartMode === 'income_vs_spend') {
-          if (selectedSliceKey === 'income') {
-            return [
-              ...monthData.incomes.map((i) => ({ id: i.id, title: `${i.type} — ${i.label}`, amount: i.amount })),
-              ...(monthData.netPropertyIncome !== 0
-                ? [{ id: 'net-prop', title: 'Net Income from Property Mgmt', amount: monthData.netPropertyIncome }]
-                : [])
-            ];
-          }
-          if (selectedSliceKey === 'spend' && selectedCategoryKey) {
-            return monthData.expenses
-              .filter((e) => e.category === selectedCategoryKey)
-              .map((e) => ({ id: e.id, title: `${e.date} • ${e.label}`, amount: e.amount }));
-          }
-          return [];
-        }
-        if (!selectedSliceKey) return [];
-        return monthData.expenses
-          .filter((e) => e.category === selectedSliceKey)
-          .map((e) => ({ id: e.id, title: `${e.date} • ${e.label}`, amount: e.amount }));
-      }, [selectedSliceKey, selectedCategoryKey, overviewChartMode, monthData]);
+      const yearlySummary = useMemo(() => {
+        const year = selectedMonth.slice(0, 4);
+        const exp = vault.expenses.filter((e) => e.month.startsWith(year)).reduce((s, x) => s + Number(x.amount || 0), 0);
+        const inc = vault.incomes.filter((i) => i.month.startsWith(year)).reduce((s, x) => s + Number(x.amount || 0), 0);
+        const rent = vault.propertyRentals.filter((r) => r.month.startsWith(year)).reduce((s, x) => s + Number(x.amount || 0), 0);
+        const chg = vault.propertyCharges.filter((c) => c.month.startsWith(year)).reduce((s, x) => s + Number(x.amount || 0), 0);
+        const netRent = rent - chg;
+        return { year, exp, inc: inc + netRent, rent, chg, netRent };
+      }, [vault, selectedMonth]);
 
       return (
-        <div className="min-h-screen pb-14">
+        <div className="max-w-5xl mx-auto p-4 sm:p-6 space-y-5">
           {toast && (
-            <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-bold px-4 py-2.5 rounded-xl shadow-lg">
+            <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg">
               {toast}
             </div>
           )}
 
-          <header className="sticky top-0 z-30 bg-white border-b border-slate-200">
-            <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-black tracking-tight">MyBelanja <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded-md ml-1">v2</span></div>
-                <div className="text-[11px] text-slate-500">Demo Vault Active • {selectedMonth}</div>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="month"
-                  value={selectedMonth}
-                  onChange={(e) => {
-                    setSelectedMonth(e.target.value || currentMonthKey());
-                    setSelectedSliceKey(null);
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"
-                />
-                <button
-                  type="button"
-                  onClick={() => cameraRef.current?.click()}
-                  className="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold"
-                >
-                  📷 Snap Receipt
-                </button>
-                <input
-                  ref={cameraRef}
-                  type="file"
-                  accept="image/*"
-                  capture="environment"
-                  onChange={handleReceiptSnap}
-                  className="hidden"
-                />
-              </div>
+          {/* Header */}
+          <header className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">MyBelanja</h1>
+              <p className="text-xs text-slate-500">Clean Personal &amp; Property Vault • {selectedMonth}</p>
             </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => {
+                  setSelectedMonth(e.target.value || currentMonthKey());
+                  setOverviewLevel("root");
+                  setSelectedSlice(null);
+                  setSelectedCategory(null);
+                  setPropSlice(null);
+                }}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+              />
+              <button
+                type="button"
+                onClick={() => cameraInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold"
+              >
+                📷 Snap Receipt
+              </button>
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleCameraCapture}
+                className="hidden"
+              />
+            </div>
+          </header>
 
-            <nav className="bg-slate-900 text-white border-t border-slate-800">
-              <div className="max-w-6xl mx-auto px-4 py-2.5 flex items-center gap-2 overflow-x-auto">
-                <span className="text-[10px] uppercase tracking-wider font-extrabold text-slate-400 mr-1 shrink-0">
-                  Pages
-                </span>
+          {/* Distinct Navigation Tab Bar */}
+          <nav className="bg-slate-900 p-2 rounded-2xl flex flex-wrap items-center gap-2 shadow-sm">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2">Tabs</span>
+            {[
+              { id: "overview", label: "Overview" },
+              { id: "property", label: "Property Mgmt" },
+              { id: "drive", label: "Google Drive" },
+              ...(isDecember ? [{ id: "yearly", label: "Yearly Summary" }] : [])
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+                  activeTab === tab.id
+                    ? "bg-emerald-400 text-slate-950 shadow"
+                    : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Quick Submission Form */}
+          <section className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
                 {[
-                  { id: 'overview', label: '📊 Overview' },
-                  { id: 'property', label: '🏢 Property Mgmt' },
-                  { id: 'drive', label: '☁️ Google Drive' },
-                  ...(isDecember ? [{ id: 'year', label: `📅 ${selectedYear} Summary` }] : [])
+                  { id: "spend", label: "Spend" },
+                  { id: "income", label: "Income" },
+                  { id: "rental", label: "Property Rental" },
+                  { id: "charge", label: "Property Charge" }
                 ].map((t) => (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => {
-                      setActiveTab(t.id);
-                      setSelectedSliceKey(null);
-                    }}
-                    className={`px-3.5 py-1.5 rounded-xl text-xs font-black whitespace-nowrap transition ${
-                      activeTab === t.id
-                        ? 'bg-emerald-400 text-slate-950 shadow'
-                        : 'bg-slate-800 text-slate-200 hover:bg-slate-700'
+                    onClick={() => setEntryType(t.id)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold ${
+                      entryType === t.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
                     }`}
                   >
                     {t.label}
                   </button>
                 ))}
               </div>
-            </nav>
-          </header>
+              <button
+                type="button"
+                onClick={() => setShowCatForm((v) => !v)}
+                className="text-xs font-bold text-emerald-700 hover:underline"
+              >
+                + New Category
+              </button>
+            </div>
 
-          <main className="max-w-6xl mx-auto px-4 pt-5 space-y-5">
-            <form onSubmit={handleSubmitEntry} className="bg-white border border-slate-200 rounded-2xl p-4 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap gap-1.5">
-                  {[
-                    { id: 'expense', label: 'Spend' },
-                    { id: 'income', label: 'Income (Salary / Dividends)' },
-                    { id: 'property_income', label: 'Property Rental' },
-                    { id: 'property_charge', label: 'Property Charge' }
-                  ].map((m) => (
-                    <button
-                      key={m.id}
-                      type="button"
-                      onClick={() => setEntryMode(m.id)}
-                      className={`px-3 py-1 rounded-lg text-xs font-bold ${
-                        entryMode === m.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {m.label}
-                    </button>
-                  ))}
-                </div>
-                <span className="text-[11px] text-slate-500">Quick Entry</span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
-                <input
-                  type="number"
-                  step="0.01"
-                  value={amount}
-                  onChange={(e) => setAmount(e.target.value)}
-                  placeholder="Amount (RM)"
-                  className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
-                />
-
-                {entryMode === 'expense' && (
-                  <select
-                    value={categoryId}
-                    onChange={(e) => setCategoryId(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.emoji} {c.label}
-                      </option>
-                    ))}
-                  </select>
-                )}
-
-                {entryMode === 'income' && (
-                  <select
-                    value={incomeType}
-                    onChange={(e) => setIncomeType(e.target.value)}
-                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold bg-white"
-                  >
-                    <option value="Salary">Salary</option>
-                    <option value="Dividends">Dividends</option>
-                  </select>
-                )}
-
-                {(entryMode === 'property_income' || entryMode === 'property_charge') && (
-                  <input
-                    type="text"
-                    value={propUnit}
-                    onChange={(e) => setPropUnit(e.target.value)}
-                    placeholder="Unit (e.g. Condo A)"
-                    className="px-3 py-2 rounded-xl border border-slate-300 text-xs font-bold"
-                  />
-                )}
-
+            {showCatForm && (
+              <form onSubmit={handleAddCategory} className="flex flex-wrap items-center gap-2 p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+                <select
+                  value={newCatEmoji}
+                  onChange={(e) => setNewCatEmoji(e.target.value)}
+                  className="px-2.5 py-2 rounded-lg border border-emerald-300 bg-white text-sm"
+                >
+                  {EMOJI_CHOICES.map((em) => <option key={em} value={em}>{em}</option>)}
+                </select>
                 <input
                   type="text"
-                  value={label}
-                  onChange={(e) => setLabel(e.target.value)}
-                  placeholder="Description / Merchant"
-                  className="px-3 py-2 rounded-xl border border-slate-300 text-xs"
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  placeholder="Category name (e.g. Gym, Tuition)"
+                  className="flex-1 min-w-[180px] px-3 py-2 rounded-lg border border-emerald-300 bg-white text-sm"
                 />
-
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
-                >
-                  Submit Entry
+                <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-extrabold">
+                  Add
                 </button>
-              </div>
-            </form>
+              </form>
+            )}
 
-            {activeTab === 'overview' && (
-              <div className="space-y-5">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4">
-                    <div className="text-[11px] font-bold text-slate-500">Income (Salary + Dividends + Net Rental)</div>
-                    <div className="text-lg font-black text-emerald-700 mt-1">{formatRM(monthData.totalIncome)}</div>
-                  </div>
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4">
-                    <div className="text-[11px] font-bold text-slate-500">Total Spending</div>
-                    <div className="text-lg font-black text-rose-600 mt-1">{formatRM(monthData.totalSpend)}</div>
-                  </div>
-                  <div className="bg-white border border-slate-200 rounded-2xl p-4">
-                    <div className="text-[11px] font-bold text-slate-500">Net Cashflow</div>
-                    <div className="text-lg font-black text-slate-900 mt-1">
-                      {formatRM(monthData.totalIncome - monthData.totalSpend)}
-                    </div>
+            <form onSubmit={handleSubmitEntry} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                value={amount}
+                onChange={(e) => setAmount(e.target.value)}
+                placeholder="Amount (RM)"
+                className="sm:col-span-3 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold"
+              />
+
+              {entryType === "spend" && (
+                <select
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                  className="sm:col-span-3 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>
+                  ))}
+                </select>
+              )}
+
+              {entryType === "income" && (
+                <select
+                  value={incomeSource}
+                  onChange={(e) => setIncomeSource(e.target.value)}
+                  className="sm:col-span-3 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                >
+                  {INCOME_SOURCES.map((src) => <option key={src} value={src}>{src}</option>)}
+                </select>
+              )}
+
+              {(entryType === "rental" || entryType === "charge") && (
+                <input
+                  type="text"
+                  value={propertyName}
+                  onChange={(e) => setPropertyName(e.target.value)}
+                  placeholder="Property name (e.g. Condo A)"
+                  className="sm:col-span-3 px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                />
+              )}
+
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Note / Merchant"
+                className="sm:col-span-4 px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+
+              <button
+                type="submit"
+                className="sm:col-span-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold"
+              >
+                Save
+              </button>
+            </form>
+          </section>
+
+          {/* OVERVIEW TAB */}
+          {activeTab === "overview" && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                  <div className="text-xs font-bold text-slate-500">Income (incl. Net Property)</div>
+                  <div className="text-2xl font-extrabold text-emerald-600 mt-1">{formatRM(totalIncome)}</div>
+                </div>
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                  <div className="text-xs font-bold text-slate-500">Monthly Spending</div>
+                  <div className="text-2xl font-extrabold text-rose-600 mt-1">{formatRM(totalSpending)}</div>
+                </div>
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                  <div className="text-xs font-bold text-slate-500">Net Cashflow</div>
+                  <div className={`text-2xl font-extrabold mt-1 ${totalIncome - totalSpending >= 0 ? "text-slate-900" : "text-rose-600"}`}>
+                    {formatRM(totalIncome - totalSpending)}
                   </div>
                 </div>
+              </div>
 
-                <form
-                  onSubmit={handleCreateCategory}
-                  className="bg-white border border-slate-200 rounded-2xl p-4 flex flex-wrap items-center gap-2.5"
-                >
-                  <span className="text-xs font-extrabold text-slate-700">New Category:</span>
-                  <select
-                    value={newCatEmoji}
-                    onChange={(e) => setNewCatEmoji(e.target.value)}
-                    className="px-2.5 py-2 rounded-xl border border-slate-300 text-sm bg-white"
-                  >
-                    {EMOJI_CHOICES.map((em) => (
-                      <option key={em} value={em}>{em}</option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={newCatName}
-                    onChange={(e) => setNewCatName(e.target.value)}
-                    placeholder="e.g. Boba Tea, Pet Care"
-                    className="flex-1 min-w-[180px] px-3 py-2 rounded-xl border border-slate-300 text-xs"
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">Interactive Breakdown</h2>
+                    <p className="text-xs text-slate-500">
+                      {overviewLevel === "root" && "Click Spending to drill into Categories."}
+                      {overviewLevel === "categories" && "Click a Category slice to view Itemised Details."}
+                      {overviewLevel === "items" && `Itemised details for ${categoryMap[selectedCategory]?.name || "Category"}.`}
+                    </p>
+                  </div>
+                  {overviewLevel !== "root" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (overviewLevel === "items") {
+                          setOverviewLevel("categories");
+                          setSelectedCategory(null);
+                        } else {
+                          setOverviewLevel("root");
+                          setSelectedSlice(null);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+                    >
+                      ← Back
+                    </button>
+                  )}
+                </div>
+
+                {overviewLevel === "root" && (
+                  <PieChart
+                    slices={overviewRootSlices}
+                    selectedKey={selectedSlice}
+                    onSelect={(key) => {
+                      setSelectedSlice(key);
+                      if (key === "spending") setOverviewLevel("categories");
+                    }}
                   />
-                  <button
-                    type="submit"
-                    className="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold"
-                  >
-                    + Add Category
-                  </button>
-                </form>
+                )}
 
-                <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-black">Interactive Pie Chart (Click slice to drill down)</h2>
-                    <div className="flex gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOverviewChartMode('income_vs_spend');
-                          setSelectedSliceKey(null);
-                          setSelectedCategoryKey(null);
-                        }}
-                        className={`px-3 py-1 rounded-lg text-xs font-extrabold ${
-                          overviewChartMode === 'income_vs_spend'
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        Income vs Spending
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setOverviewChartMode('breakdown');
-                          setSelectedSliceKey(null);
-                          setSelectedCategoryKey(null);
-                        }}
-                        className={`px-3 py-1 rounded-lg text-xs font-extrabold ${
-                          overviewChartMode === 'breakdown'
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        Category Pie Direct
-                      </button>
+                {overviewLevel === "categories" && (
+                  <PieChart
+                    slices={categoryTotals}
+                    selectedKey={selectedCategory}
+                    onSelect={(cid) => {
+                      setSelectedCategory(cid);
+                      setOverviewLevel("items");
+                    }}
+                  />
+                )}
+
+                {overviewLevel === "items" && (
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                    {monthExpenses
+                      .filter((e) => e.categoryId === selectedCategory)
+                      .map((item) => (
+                        <div key={item.id} className="flex items-center justify-between px-4 py-3 text-sm bg-white">
+                          <div>
+                            <div className="font-semibold text-slate-900">{item.note || "Expense"}</div>
+                            <div className="text-xs text-slate-500">{item.date}</div>
+                          </div>
+                          <div className="font-extrabold text-rose-600">{formatRM(item.amount)}</div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {/* PROPERTY MANAGEMENT TAB */}
+          {activeTab === "property" && (
+            <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: "summary", label: "Summary" },
+                  { id: "income", label: "Income (Rental)" },
+                  { id: "charges", label: "Property Charges" }
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setPropSubTab(sub.id)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold ${
+                      propSubTab === sub.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+
+              {propSubTab === "summary" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <div className="text-xs font-bold text-emerald-800">Rental Income</div>
+                      <div className="text-xl font-extrabold text-emerald-700 mt-1">{formatRM(totalRental)}</div>
+                    </div>
+                    <div className="p-4 rounded-xl bg-orange-50 border border-orange-200">
+                      <div className="text-xs font-bold text-orange-800">Property Charges</div>
+                      <div className="text-xl font-extrabold text-orange-700 mt-1">{formatRM(totalCharges)}</div>
+                    </div>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <div className="text-xs font-bold text-slate-600">Net Property Income</div>
+                      <div className="text-xl font-extrabold text-slate-900 mt-1">{formatRM(netPropertyIncome)}</div>
                     </div>
                   </div>
 
                   <PieChart
-                    slices={overviewSlices}
-                    selectedKey={selectedSliceKey}
-                    onSelect={(key) => {
-                      setSelectedSliceKey(key);
-                      setSelectedCategoryKey(null);
-                    }}
+                    slices={propertySlices}
+                    selectedKey={propSlice}
+                    onSelect={(key) => setPropSlice((curr) => (curr === key ? null : key))}
                   />
 
-                  {overviewChartMode === 'income_vs_spend' && selectedSliceKey === 'spend' && (
-                    <div className="border-t border-slate-200 pt-4 space-y-3">
-                      <div className="flex items-center justify-between">
-                        <div className="text-xs font-black text-slate-800">
-                          Step 2: Spending by Category (click a category slice for details)
-                        </div>
-                        {selectedCategoryKey && (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedCategoryKey(null)}
-                            className="text-[11px] font-bold text-emerald-700 hover:underline"
-                          >
-                            Clear category
-                          </button>
-                        )}
-                      </div>
-                      <PieChart
-                        slices={categorySlices}
-                        selectedKey={selectedCategoryKey}
-                        onSelect={setSelectedCategoryKey}
-                        emptyLabel="No spending categories for this month"
-                      />
-                    </div>
-                  )}
-
-                  {((overviewChartMode === 'income_vs_spend' &&
-                    (selectedSliceKey === 'income' || (selectedSliceKey === 'spend' && selectedCategoryKey))) ||
-                    (overviewChartMode === 'breakdown' && selectedSliceKey)) && (
-                    <div className="border-t border-slate-200 pt-3 space-y-1.5">
-                      <div className="text-xs font-black text-slate-800">
-                        Step 3: Itemised Details
-                      </div>
-                      {drillDownItems.length === 0 ? (
-                        <div className="text-xs text-slate-500">No items for this selection.</div>
+                  {propSlice === "rental" && (
+                    <div className="space-y-3 pt-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">Rental Breakdown by Property</h3>
+                      {groupedPropertyRentals.length === 0 ? (
+                        <p className="text-xs text-slate-500">No rental entries recorded for {selectedMonth}.</p>
                       ) : (
-                        drillDownItems.map((row) => (
-                          <div key={row.id} className="flex justify-between text-xs py-1 border-b border-slate-100">
-                            <span>{row.title}</span>
-                            <span className="font-extrabold">{formatRM(row.amount)}</span>
+                        groupedPropertyRentals.map(([prop, info]) => (
+                          <div key={prop} className="border border-slate-200 rounded-xl p-3 space-y-1.5">
+                            <div className="flex justify-between text-sm font-extrabold text-emerald-700">
+                              <span>{prop}</span>
+                              <span>{formatRM(info.total)}</span>
+                            </div>
+                            {info.items.map((it) => (
+                              <div key={it.id} className="flex justify-between text-xs text-slate-600 pl-2">
+                                <span>{it.date} • {it.note || "Rental"}</span>
+                                <span>{formatRM(it.amount)}</span>
+                              </div>
+                            ))}
                           </div>
                         ))
                       )}
                     </div>
                   )}
-                </section>
-              </div>
-            )}
 
-            {activeTab === 'property' && (
-              <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="text-sm font-black">Property Management</h2>
-                  <div className="flex gap-1.5">
-                    {[
-                      { id: 'summary', label: 'Summary' },
-                      { id: 'income', label: 'Income (Rental)' },
-                      { id: 'charges', label: 'Property Charges' }
-                    ].map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => setPropSubTab(st.id)}
-                        className={`px-3 py-1 rounded-lg text-xs font-extrabold ${
-                          propSubTab === st.id ? 'bg-slate-900 text-white' : 'bg-slate-100 text-slate-700'
-                        }`}
-                      >
-                        {st.label}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-
-                {propSubTab === 'summary' && (
-                  <div className="space-y-4">
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
-                      <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
-                        <div className="text-emerald-800 font-semibold">Rental Income</div>
-                        <div className="text-base font-black text-emerald-900 mt-0.5">{formatRM(monthData.rentalIncome)}</div>
-                      </div>
-                      <div className="p-3 rounded-xl bg-rose-50 border border-rose-200">
-                        <div className="text-rose-800 font-semibold">Property Charges</div>
-                        <div className="text-base font-black text-rose-900 mt-0.5">{formatRM(monthData.propCharges)}</div>
-                      </div>
-                      <div className="p-3 rounded-xl bg-slate-900 text-white">
-                        <div className="text-slate-300 font-semibold">Net Income (Rental - Charges)</div>
-                        <div className="text-base font-black mt-0.5">{formatRM(monthData.netPropertyIncome)}</div>
-                      </div>
-                    </div>
-
-                    <PieChart
-                      slices={propSlices}
-                      selectedKey={selectedPropSliceKey}
-                      onSelect={setSelectedPropSliceKey}
-                      emptyLabel="No rental or charges recorded"
-                    />
-
-                    {selectedPropSliceKey && (
-                      <div className="border-t border-slate-200 pt-3 space-y-2 text-xs">
-                        <div className="flex items-center justify-between">
-                          <span className="font-black text-slate-800">
-                            {selectedPropSliceKey === 'rental'
-                              ? 'Rental Income by Property'
-                              : 'Property Charges by Property'}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedPropSliceKey(null)}
-                            className="text-[11px] font-bold text-emerald-700 hover:underline"
-                          >
-                            Clear selection
-                          </button>
-                        </div>
-                        {(() => {
-                          const targetKind = selectedPropSliceKey === 'rental' ? 'income' : 'charge';
-                          const rows = monthData.props.filter((p) => p.kind === targetKind);
-                          if (rows.length === 0) {
-                            return (
-                              <div className="text-slate-500">
-                                No {targetKind === 'income' ? 'rental income' : 'property charges'} for this month.
-                              </div>
-                            );
-                          }
-                          return rows.map((p) => (
-                            <div
-                              key={p.id}
-                              className="flex items-center justify-between py-1.5 border-b border-slate-100 last:border-none"
-                            >
-                              <div>
-                                <span className="font-extrabold">{p.unit}</span>
-                                <span className="text-slate-500 ml-2">
-                                  {p.type} • {p.label} • {p.date}
-                                </span>
-                              </div>
-                              <span
-                                className={`font-black ${
-                                  targetKind === 'income' ? 'text-emerald-700' : 'text-rose-600'
-                                }`}
-                              >
-                                {formatRM(p.amount)}
-                              </span>
+                  {propSlice === "charges" && (
+                    <div className="space-y-3 pt-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">Charges Breakdown by Property</h3>
+                      {groupedPropertyCharges.length === 0 ? (
+                        <p className="text-xs text-slate-500">No property charges recorded for {selectedMonth}.</p>
+                      ) : (
+                        groupedPropertyCharges.map(([prop, info]) => (
+                          <div key={prop} className="border border-slate-200 rounded-xl p-3 space-y-1.5">
+                            <div className="flex justify-between text-sm font-extrabold text-orange-700">
+                              <span>{prop}</span>
+                              <span>{formatRM(info.total)}</span>
                             </div>
-                          ));
-                        })()}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {propSubTab === 'income' && (
-                  <div className="space-y-2 text-xs">
-                    {monthData.props.filter((p) => p.kind === 'income').map((p) => (
-                      <div key={p.id} className="flex justify-between py-2 border-b border-slate-100">
-                        <span>{p.unit} • Rental ({p.label})</span>
-                        <span className="font-black text-emerald-700">{formatRM(p.amount)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {propSubTab === 'charges' && (
-                  <div className="space-y-2 text-xs">
-                    {monthData.props.filter((p) => p.kind === 'charge').map((p) => (
-                      <div key={p.id} className="flex justify-between py-2 border-b border-slate-100">
-                        <span>{p.unit} • {p.type} ({p.label})</span>
-                        <span className="font-black text-rose-600">{formatRM(p.amount)}</span>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </section>
-            )}
-
-            {activeTab === 'drive' && (
-              <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4">
-                <h2 className="text-sm font-black">Google Drive Sync</h2>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <input
-                    type="email"
-                    value={driveEmail}
-                    onChange={(e) => {
-                      setDriveEmail(e.target.value);
-                      localStorage.setItem(STORAGE_DRIVE_EMAIL_KEY, e.target.value);
-                    }}
-                    placeholder="ahhock@gmail.com"
-                    className="px-3 py-2 rounded-xl border border-slate-300"
-                  />
-                  <input
-                    type="text"
-                    value={driveClientId}
-                    onChange={(e) => {
-                      setDriveClientId(e.target.value);
-                      localStorage.setItem(STORAGE_DRIVE_CLIENT_KEY, e.target.value);
-                    }}
-                    placeholder="Google OAuth Client ID (for live Drive API)"
-                    className="px-3 py-2 rounded-xl border border-slate-300"
-                  />
+                            {info.items.map((it) => (
+                              <div key={it.id} className="flex justify-between text-xs text-slate-600 pl-2">
+                                <span>{it.date} • {it.note || "Charge"}</span>
+                                <span>{formatRM(it.amount)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
                 </div>
+              )}
+
+              {propSubTab === "income" && (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  {monthRentals.length === 0 ? (
+                    <div className="p-4 text-sm text-slate-500">No rental income entries for {selectedMonth}.</div>
+                  ) : (
+                    monthRentals.map((r) => (
+                      <div key={r.id} className="flex items-center justify-between p-3.5 text-sm">
+                        <div>
+                          <div className="font-bold text-slate-900">{r.property}</div>
+                          <div className="text-xs text-slate-500">{r.date} • {r.note || "Rental"}</div>
+                        </div>
+                        <div className="font-extrabold text-emerald-600">{formatRM(r.amount)}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {propSubTab === "charges" && (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  {monthCharges.length === 0 ? (
+                    <div className="p-4 text-sm text-slate-500">No property charges for {selectedMonth}.</div>
+                  ) : (
+                    monthCharges.map((c) => (
+                      <div key={c.id} className="flex items-center justify-between p-3.5 text-sm">
+                        <div>
+                          <div className="font-bold text-slate-900">{c.property}</div>
+                          <div className="text-xs text-slate-500">{c.date} • {c.note || "Charge"}</div>
+                        </div>
+                        <div className="font-extrabold text-orange-600">{formatRM(c.amount)}</div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* GOOGLE DRIVE TAB */}
+          {activeTab === "drive" && (
+            <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">Backup &amp; Restore (JSON)</h2>
+                  <p className="text-xs text-slate-500">
+                    No Google API setup required. Download your backup file, upload it to your Google Drive, and restore anytime.
+                  </p>
+                </div>
+                {lastBackupAt && (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Last exported: {new Date(lastBackupAt).toLocaleString()}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
-                  onClick={() => {
-                    setDriveConnected(true);
-                    notify(`Signed in profile set to ${driveEmail || 'ahhock@gmail.com'}`);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                  onClick={handleExportJson}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
                 >
-                  {driveConnected ? 'Drive Profile Connected' : 'Sign in with Google Drive'}
+                  ⬇ Download Backup JSON
                 </button>
-                <div className="text-xs text-slate-600 bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-1">
-                  <div className="font-extrabold text-slate-800">Developer Access After User Grants Access:</div>
-                  <p>1. User ticks the folder-share box for your developer Google email.</p>
-                  <p>2. Open your Google Drive → <strong>Shared with me</strong> → <code>MyBelanja_Vault</code>.</p>
-                  <p>3. Inspect or download the user’s <code>MyBelanja_Vault_YYYY-MM-DD.json</code> backup.</p>
-                </div>
-              </section>
-            )}
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold"
+                >
+                  ⬆ Upload / Restore JSON
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportJson}
+                  className="hidden"
+                />
+              </div>
 
-            {activeTab === 'year' && isDecember && (
-              <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-2">
-                <h2 className="text-sm font-black">{selectedYear} Annual Summary</h2>
-                <p className="text-xs text-slate-600">
-                  Shown automatically in December. Total records: {vault.expenses.length} expenses, {vault.incomes.length} incomes, {vault.propertyRecords.length} property entries.
-                </p>
-              </section>
-            )}
-          </main>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">How to Back Up to Google Drive</h3>
+                  <ol className="list-decimal list-inside text-xs text-slate-700 space-y-1.5">
+                    <li>Tap <strong>Download Backup JSON</strong> to save <code>mybelanja-YYYY-MM.json</code> to your device.</li>
+                    <li>Open <strong>Google Drive</strong> (web or mobile app) and sign in to your Google account.</li>
+                    <li>Create or open a folder such as <strong>MyBelanja_Vault</strong>.</li>
+                    <li>Tap <strong>+ New → File upload</strong> (or <strong>Upload</strong> on mobile) and select the downloaded JSON file.</li>
+                  </ol>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">How to Restore on Another Device</h3>
+                  <ol className="list-decimal list-inside text-xs text-slate-700 space-y-1.5">
+                    <li>Open <strong>Google Drive</strong> and download your latest <code>mybelanja-*.json</code> backup to your device.</li>
+                    <li>Return to MyBelanja → <strong>Google Drive</strong> tab.</li>
+                    <li>Tap <strong>Upload / Restore JSON</strong> and pick the file to replace your current vault data.</li>
+                  </ol>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* YEARLY SUMMARY TAB (DECEMBER ONLY) */}
+          {activeTab === "yearly" && isDecember && (
+            <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <h2 className="text-base font-extrabold text-slate-900">Yearly Summary ({yearlySummary.year})</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <div className="text-xs font-bold text-emerald-800">Total Income</div>
+                  <div className="text-xl font-extrabold text-emerald-700 mt-1">{formatRM(yearlySummary.inc)}</div>
+                </div>
+                <div className="p-4 rounded-xl bg-rose-50 border border-rose-200">
+                  <div className="text-xs font-bold text-rose-800">Total Spending</div>
+                  <div className="text-xl font-extrabold text-rose-700 mt-1">{formatRM(yearlySummary.exp)}</div>
+                </div>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-xs font-bold text-slate-600">Net Property Income</div>
+                  <div className="text-xl font-extrabold text-slate-900 mt-1">{formatRM(yearlySummary.netRent)}</div>
+                </div>
+                <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
+                  <div className="text-xs font-bold text-blue-800">Annual Net</div>
+                  <div className="text-xl font-extrabold text-blue-900 mt-1">{formatRM(yearlySummary.inc - yearlySummary.exp)}</div>
+                </div>
+              </div>
+            </section>
+          )}
         </div>
       );
     }
 
-    ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
   </script>
 </body>
 </html>
