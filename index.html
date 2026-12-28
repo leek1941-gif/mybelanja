@@ -8,6 +8,7 @@
   <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
   <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
   <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <style>
     body { font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
   </style>
@@ -81,6 +82,95 @@
         "A", r, r, 0, largeArcFlag, 0, end.x, end.y,
         "Z"
       ].join(" ");
+    }
+
+    function parseReceiptText(rawText) {
+      const lines = String(rawText || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const amountRegex = /(?:RM|MYR)?\s*([0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2}|[0-9]+\.[0-9]{2})/gi;
+      const totalKeywords = /(?:grand\s*total|total\s*\(myr\)|total\s*due|amount\s*due|nett\s*total|balance|^total\b)/i;
+      const excludeKeywords = /(?:subtotal|sub-total|sst|gst|tax|service\s*charge|rounding|change|cash|tendered|visa|master)/i;
+
+      let detectedAmount = "";
+      const candidateTotals = [];
+      const allAmounts = [];
+
+      for (const line of lines) {
+        const matches = [...line.matchAll(amountRegex)];
+        for (const m of matches) {
+          const val = parseFloat(m[1].replace(/,/g, ""));
+          if (!Number.isNaN(val) && val > 0 && val < 1000000) {
+            allAmounts.push(val);
+            if (totalKeywords.test(line) && !excludeKeywords.test(line)) {
+              candidateTotals.push(val);
+            }
+          }
+        }
+      }
+
+      if (candidateTotals.length > 0) {
+        detectedAmount = Math.max(...candidateTotals).toFixed(2);
+      } else if (allAmounts.length > 0) {
+        detectedAmount = Math.max(...allAmounts).toFixed(2);
+      }
+
+      const merchantLine = lines.find(
+        (l) =>
+          l.length >= 4 &&
+          !/^(reg\s*no|sst\s*no|invoice|date|table|pax|qty|item|order)/i.test(l) &&
+          !/^[0-9\s:+\-().]+$/.test(l)
+      ) || "";
+
+      const invMatch = rawText.match(/invoice\s*(?:no\.?|#|:)?\s*([A-Z0-9-]+)/i);
+      const noteParts = [];
+      if (merchantLine) noteParts.push(merchantLine.slice(0, 42));
+      if (invMatch) noteParts.push(`Inv #${invMatch[1]}`);
+
+      const isDining = /(restaurant|bbq|cafe|kopi|kitchen|cuisine|dining|food|bistro|bakery|noodle|chicken)/i.test(rawText);
+      const isGrocery = /(mart|market|grocer|hypermarket|supermarket|jaya|aeon|lotus|village)/i.test(rawText);
+
+      return {
+        amount: detectedAmount,
+        note: noteParts.join(" "),
+        suggestedGroup: isDining ? "dining" : isGrocery ? "groceries" : null
+      };
+    }
+
+    async function preprocessReceiptImage(file) {
+      const img = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const image = new Image();
+          image.onload = () => resolve(image);
+          image.onerror = reject;
+          image.src = String(reader.result || "");
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const data = imageData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const boosted = gray > 145 ? Math.min(255, (gray - 128) * 1.45 + 128) : Math.max(0, (gray - 128) * 1.45 + 128);
+        data[i] = boosted;
+        data[i + 1] = boosted;
+        data[i + 2] = boosted;
+      }
+      ctx.putImageData(imageData, 0, 0);
+      return canvas;
     }
 
     function PieChart({ slices, selectedKey, onSelect }) {
@@ -197,6 +287,10 @@
       const [propertyName, setPropertyName] = useState("");
       const [note, setNote] = useState("");
 
+      // Receipt OCR state
+      const [ocrBusy, setOcrBusy] = useState(false);
+      const [ocrStatus, setOcrStatus] = useState("");
+
       // New category builder
       const [newCatName, setNewCatName] = useState("");
       const [newCatEmoji, setNewCatEmoji] = useState("📦");
@@ -218,7 +312,7 @@
 
       const notify = (msg) => {
         setToast(msg);
-        setTimeout(() => setToast((curr) => (curr === msg ? "" : curr)), 3200);
+        setTimeout(() => setToast((curr) => (curr === msg ? "" : curr)), 3600);
       };
 
       const isDecember = selectedMonth.endsWith("-12");
@@ -336,16 +430,61 @@
         }
         setAmount("");
         setNote("");
+        setOcrStatus("");
       };
 
-      const handleCameraCapture = (e) => {
+      const handleCameraCapture = async (e) => {
         const file = e.target.files?.[0];
-        if (!file) return;
-        const baseName = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
-        if (!note) setNote(baseName || "Receipt");
-        setEntryType("spend");
-        notify("Receipt attached for quick entry (photo is not stored).");
         e.target.value = "";
+        if (!file) return;
+
+        setEntryType("spend");
+        const fallbackNote = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+        if (!note) setNote(fallbackNote || "Receipt");
+
+        if (!window.Tesseract?.recognize) {
+          notify("OCR library unavailable — please enter the amount manually.");
+          return;
+        }
+
+        setOcrBusy(true);
+        setOcrStatus("Scanning receipt...");
+        try {
+          const canvas = await preprocessReceiptImage(file);
+          const result = await window.Tesseract.recognize(canvas, "eng", {
+            logger: (m) => {
+              if (m.status === "recognizing text" && typeof m.progress === "number") {
+                setOcrStatus(`Reading receipt... ${Math.round(m.progress * 100)}%`);
+              }
+            }
+          });
+          const text = result?.data?.text || "";
+          const parsed = parseReceiptText(text);
+
+          if (parsed.amount) {
+            setAmount(parsed.amount);
+          }
+          if (parsed.note) {
+            setNote(parsed.note);
+          }
+          if (parsed.suggestedGroup) {
+            const match = categories.find((c) => c.id === parsed.suggestedGroup);
+            if (match) setCategoryId(match.id);
+          }
+
+          if (parsed.amount) {
+            setOcrStatus(`Detected RM ${parsed.amount} — review & tap Save.`);
+            notify(`Receipt read: RM ${parsed.amount}`);
+          } else {
+            setOcrStatus("Could not detect total clearly — enter amount manually.");
+            notify("No total detected. Please type the amount manually.");
+          }
+        } catch {
+          setOcrStatus("Receipt scan failed — enter amount manually.");
+          notify("Receipt scan failed. Please type the amount manually.");
+        } finally {
+          setOcrBusy(false);
+        }
       };
 
       const handleExportJson = () => {
@@ -461,10 +600,11 @@
               />
               <button
                 type="button"
+                disabled={ocrBusy}
                 onClick={() => cameraInputRef.current?.click()}
-                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 text-slate-950 text-xs font-extrabold"
+                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 disabled:opacity-60 text-slate-950 text-xs font-extrabold"
               >
-                📷 Snap Receipt
+                {ocrBusy ? "⏳ Scanning..." : "📷 Snap Receipt"}
               </button>
               <input
                 ref={cameraInputRef}
@@ -531,6 +671,12 @@
                 + New Category
               </button>
             </div>
+
+            {ocrStatus && (
+              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
+                {ocrStatus}
+              </div>
+            )}
 
             {showCatForm && (
               <form onSubmit={handleAddCategory} className="flex flex-wrap items-center gap-2 p-3 bg-emerald-50 rounded-xl border border-emerald-200">
