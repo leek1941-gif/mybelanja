@@ -1,0 +1,2245 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MyBelanja — Expense &amp; Property Tracker</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    body { font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen overflow-x-hidden">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    const STORAGE_KEY = "mybelanja_vault_v1";
+    const CATEGORIES_KEY = "mybelanja_categories_v1";
+    const USERNAME_KEY = "mybelanja_username_v1";
+    const LAST_BACKUP_KEY = "mybelanja_last_backup_v1";
+    const BUDGETS_KEY = "mybelanja_budgets_v1";
+    const DRIVE_CLIENT_ID_KEY = "mybelanja_drive_client_id_v1";
+    const DRIVE_FOLDER_ID_KEY = "mybelanja_drive_folder_id_v1";
+    const DRIVE_LATEST_FILE_ID_KEY = "mybelanja_drive_latest_file_id_v1";
+    const DRIVE_AUTO_CREATE_FOLDER_KEY = "mybelanja_drive_auto_create_folder_v1";
+    const DRIVE_DAILY_SYNC_KEY = "mybelanja_drive_daily_sync_v1";
+    const DRIVE_LAST_SYNC_DATE_KEY = "mybelanja_drive_last_sync_date_v1";
+
+    const DEFAULT_CATEGORIES = [
+      { id: "work-meal", name: "Work Day Meal", emoji: "🍱", color: "#f59e0b" },
+      { id: "groceries", name: "Groceries", emoji: "🛒", color: "#10b981" },
+      { id: "transport", name: "Transport", emoji: "🚗", color: "#3b82f6" },
+      { id: "utilities", name: "Utilities", emoji: "💡", color: "#8b5cf6" },
+      { id: "dining", name: "Dining Out", emoji: "🍜", color: "#ef4444" },
+      { id: "health", name: "Health", emoji: "🩺", color: "#06b6d4" },
+      { id: "shopping", name: "Shopping", emoji: "🛍️", color: "#ec4899" },
+      { id: "cc-installment", name: "Credit Card Installment", emoji: "💳", color: "#6366f1" },
+      { id: "subscriptions", name: "Subscriptions & Bills", emoji: "📺", color: "#8b5cf6" },
+      { id: "housing", name: "Housing & Rent", emoji: "🏠", color: "#0ea5e9" },
+      { id: "insurance", name: "Insurance", emoji: "🛡️", color: "#14b8a6" },
+      { id: "education", name: "Education & Courses", emoji: "🎓", color: "#a855f7" },
+      { id: "travel", name: "Travel & Hotels", emoji: "✈️", color: "#0284c7" },
+      { id: "entertainment", name: "Entertainment & Leisure", emoji: "🎬", color: "#f43f5e" },
+      { id: "personal-care", name: "Personal Care & Fitness", emoji: "🏋️", color: "#ec4899" },
+      { id: "gifts", name: "Gifts & Donations", emoji: "🎁", color: "#eab308" },
+      { id: "pets", name: "Pets", emoji: "🐾", color: "#84cc16" },
+      { id: "taxes-fees", name: "Taxes & Fees", emoji: "🧾", color: "#64748b" },
+      { id: "savings-invest", name: "Savings & Investments", emoji: "📈", color: "#059669" }
+    ];
+
+    const EMOJI_CHOICES = ["📦", "☕", "🏠", "📱", "🎓", "🎁", "✈️", "🐾", "🏋️", "🎬", "🧾", "🌿"];
+    const PALETTE = ["#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#14b8a6", "#f97316", "#6366f1"];
+
+    const INCOME_SOURCES = ["Salary", "Dividends", "Net Income from Property Management"];
+    const PROPERTY_CHARGE_TYPES = [
+      "Home Loan",
+      "Assessment / Quit Rent",
+      "Maintenance / Sinking Fund",
+      "Repair & Renovation",
+      "Insurance & Takaful",
+      "Utility / Tax"
+    ];
+
+    function currentMonthKey() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    }
+
+    function addMonthsKey(monthKey, offset) {
+      const [yStr, mStr] = String(monthKey || currentMonthKey()).split("-");
+      const y = parseInt(yStr, 10) || new Date().getFullYear();
+      const m = (parseInt(mStr, 10) || 1) - 1 + Number(offset || 0);
+      const d = new Date(Date.UTC(y, m, 1));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    }
+
+    function buildInstallmentRecords({ baseId, startMonth, tenureMonths, amount, note, extraFields, scheduleId }) {
+      const count = Math.max(1, Math.min(480, parseInt(tenureMonths, 10) || 1));
+      const records = [];
+      for (let i = 0; i < count; i++) {
+        const mKey = addMonthsKey(startMonth, i);
+        records.push({
+          id: `${baseId}-${i + 1}`,
+          scheduleId,
+          installmentIndex: i + 1,
+          tenureMonths: count,
+          startMonth,
+          month: mKey,
+          date: `${mKey}-01`,
+          amount,
+          note: count > 1 ? `${note} (${i + 1}/${count})` : note,
+          ...extraFields
+        });
+      }
+      return records;
+    }
+
+    function readStorage(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    function writeStorage(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {}
+    }
+
+    function formatRM(num) {
+      return `RM ${(Number(num) || 0).toLocaleString("en-MY", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      })}`;
+    }
+
+    function evaluateAmountExpr(rawExpr) {
+      const cleaned = String(rawExpr || "")
+        .replace(/RM|MYR/gi, "")
+        .replace(/,/g, "")
+        .replace(/×/g, "*")
+        .replace(/÷/g, "/")
+        .replace(/−/g, "-")
+        .trim();
+      if (!cleaned) return { ok: false, value: NaN, expr: "" };
+      if (!/^[0-9+\-*/().\s]+$/.test(cleaned)) {
+        return { ok: false, value: NaN, expr: cleaned };
+      }
+      const normalized = cleaned.replace(/[+\-*/.]+$/, "").trim();
+      if (!normalized) return { ok: false, value: NaN, expr: cleaned };
+      try {
+        const fn = new Function(`"use strict"; return (${normalized});`);
+        const val = fn();
+        if (typeof val !== "number" || !Number.isFinite(val)) {
+          return { ok: false, value: NaN, expr: normalized };
+        }
+        return { ok: true, value: Math.round(val * 100) / 100, expr: normalized };
+      } catch {
+        return { ok: false, value: NaN, expr: normalized };
+      }
+    }
+
+    function hasMathOperator(rawExpr) {
+      return /[+\-*/×÷−]/.test(String(rawExpr || "").trim().slice(1));
+    }
+
+    function polarToCartesian(cx, cy, r, angleInDegrees) {
+      const angleInRadians = ((angleInDegrees - 90) * Math.PI) / 180.0;
+      return {
+        x: cx + r * Math.cos(angleInRadians),
+        y: cy + r * Math.sin(angleInRadians)
+      };
+    }
+
+    function describeArc(cx, cy, r, startAngle, endAngle) {
+      const start = polarToCartesian(cx, cy, r, endAngle);
+      const end = polarToCartesian(cx, cy, r, startAngle);
+      const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
+      return [
+        "M", cx, cy,
+        "L", start.x, start.y,
+        "A", r, r, 0, largeArcFlag, 0, end.x, end.y,
+        "Z"
+      ].join(" ");
+    }
+
+    function parseReceiptText(rawText) {
+      const lines = String(rawText || "")
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .filter(Boolean);
+
+      const amountRegex = /(?:RM|MYR)?\s*([0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2}|[0-9]+\.[0-9]{2})/gi;
+      const totalKeywords = /(?:grand\s*total|total\s*\(myr\)|total\s*due|amount\s*due|nett\s*total|balance|^total\b)/i;
+      const excludeKeywords = /(?:subtotal|sub-total|sst|gst|tax|service\s*charge|rounding|change|cash|tendered|visa|master)/i;
+
+      let detectedAmount = "";
+      const candidateTotals = [];
+      const allAmounts = [];
+
+      for (const line of lines) {
+        const matches = [...line.matchAll(amountRegex)];
+        for (const m of matches) {
+          const val = parseFloat(m[1].replace(/,/g, ""));
+          if (!Number.isNaN(val) && val > 0 && val < 1000000) {
+            allAmounts.push(val);
+            if (totalKeywords.test(line) && !excludeKeywords.test(line)) {
+              candidateTotals.push(val);
+            }
+          }
+        }
+      }
+
+      if (candidateTotals.length > 0) {
+        detectedAmount = Math.max(...candidateTotals).toFixed(2);
+      } else if (allAmounts.length > 0) {
+        detectedAmount = Math.max(...allAmounts).toFixed(2);
+      }
+
+      const merchantLine = lines.find(
+        (l) =>
+          l.length >= 4 &&
+          !/^(reg\s*no|sst\s*no|invoice|date|table|pax|qty|item|order)/i.test(l) &&
+          !/^[0-9\s:+\-().]+$/.test(l)
+      ) || "";
+
+      const invMatch = rawText.match(/invoice\s*(?:no\.?|#|:)?\s*([A-Z0-9-]+)/i);
+      const noteParts = [];
+      if (merchantLine) noteParts.push(merchantLine.slice(0, 42));
+      if (invMatch) noteParts.push(`Inv #${invMatch[1]}`);
+
+      const combinedSignal = `${noteParts.join(" ")} ${rawText}`;
+      const categoryRules = [
+        { id: "dining", pattern: /(restaurant|bbq|cafe|kopi|kopitiam|kitchen|cuisine|dining|food|bistro|bakery|noodle|chicken|dim\s*sum|sushi|ramen|burger|steak|grill|mamak|nasi)/i },
+        { id: "groceries", pattern: /(mart|market|grocer|hypermarket|supermarket|jaya|aeon|lotus|village|cold\s*storage|99\s*speedmart|econsave|mydin|giant)/i },
+        { id: "work-meal", pattern: /(lunch|bento|canteen|tapau|meal\s*box|office\s*food)/i },
+        { id: "transport", pattern: /(grab|petrol|fuel|shell|petronas|caltex|bhp|toll|touch\s*n\s*go|tng|parking|lrt|mrt|ktm|taxi|airasia)/i },
+        { id: "utilities", pattern: /(tnb|electric|water|syabas|indah\s*water|iwk|unifi|maxis|celcom|digi|time|fibre|bill)/i },
+        { id: "health", pattern: /(clinic|pharmacy|farmasi|hospital|dental|doctor|medical|guardian|watsons|medicine|lab)/i },
+        { id: "shopping", pattern: /(mall|uniqlo|shopee|lazada|ikea|mr\.?\s*diy|zara|h&m|apparel|fashion|shoes|store)/i },
+        { id: "subscriptions", pattern: /(netflix|spotify|youtube|icloud|adobe|chatgpt|subscription|membership)/i },
+        { id: "travel", pattern: /(hotel|resort|flight|airline|agoda|booking|airbnb|boarding)/i },
+        { id: "entertainment", pattern: /(cinema|gsc|tgv|karaoke|arcade|ticket|concert|bowling)/i },
+        { id: "personal-care", pattern: /(salon|hair|barber|spa|massage|gym|fitness|anytime|yoga)/i },
+        { id: "pets", pattern: /(pet|vet|veterinary|cat|dog|kibble)/i },
+        { id: "education", pattern: /(tuition|course|university|college|school|book|udemy|coursera)/i },
+        { id: "insurance", pattern: /(insurance|takaful|prudential|aia|allianz|etiqa|policy)/i },
+        { id: "taxes-fees", pattern: /(lhdn|tax|cukai|stamp\s*duty|admin\s*fee|processing\s*fee)/i }
+      ];
+
+      let bestMatch = null;
+      let bestScore = 0;
+
+      for (const rule of categoryRules) {
+        const matches = combinedSignal.match(new RegExp(rule.pattern.source, "gi"));
+        if (matches && matches.length > 0) {
+          const merchantHit = rule.pattern.test(noteParts.join(" ")) ? 2 : 0;
+          const score = matches.length + merchantHit;
+          if (score > bestScore) {
+            bestScore = score;
+            bestMatch = rule.id;
+          }
+        }
+      }
+
+      return {
+        amount: detectedAmount,
+        note: noteParts.join(" "),
+        suggestedGroup: bestMatch
+      };
+    }
+
+    async function preprocessReceiptImage(file) {
+      const img = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const image = new Image();
+          image.onload = () => resolve(image);
+          image.onerror = reject;
+          image.src = String(reader.result || "");
+        };
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      });
+
+      const maxDim = 1600;
+      const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.round(img.width * scale));
+      canvas.height = Math.max(1, Math.round(img.height * scale));
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const data = imageData.data;
+      for (let i = 0; i < data.length; i += 4) {
+        const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const boosted = gray > 145
+          ? Math.min(255, (gray - 128) * 1.45 + 128)
+          : Math.max(0, (gray - 128) * 1.45 + 128);
+        data[i] = boosted;
+        data[i + 1] = boosted;
+        data[i + 2] = boosted;
+      }
+      ctx.putImageData(imageData, 0, 0);
+      return canvas;
+    }
+
+    function PieChart({ slices, selectedKey, onSelect }) {
+      const total = slices.reduce((sum, s) => sum + (Number(s.value) || 0), 0);
+      if (!total || slices.length === 0) {
+        return (
+          <div className="flex flex-col items-center justify-center py-10 text-slate-400 text-sm border border-dashed border-slate-200 rounded-2xl">
+            No data for this view yet.
+          </div>
+        );
+      }
+
+      let currentAngle = 0;
+      const segments = slices
+        .filter((s) => Number(s.value) > 0)
+        .map((s) => {
+          const sliceAngle = (Number(s.value) / total) * 360;
+          const startAngle = currentAngle;
+          const endAngle = currentAngle + sliceAngle;
+          currentAngle = endAngle;
+          return { ...s, startAngle, endAngle, pct: (Number(s.value) / total) * 100 };
+        });
+
+      return (
+        <div className="flex flex-col md:flex-row items-center gap-6">
+          <svg viewBox="0 0 220 220" className="w-52 h-52 shrink-0">
+            {segments.length === 1 ? (
+              <circle
+                cx="110"
+                cy="110"
+                r="96"
+                fill={segments[0].color}
+                className="cursor-pointer transition-opacity hover:opacity-90"
+                onClick={() => onSelect(segments[0].key)}
+              />
+            ) : (
+              segments.map((seg) => {
+                const isSelected = selectedKey === seg.key;
+                const d = describeArc(110, 110, isSelected ? 102 : 94, seg.startAngle, seg.endAngle);
+                return (
+                  <path
+                    key={seg.key}
+                    d={d}
+                    fill={seg.color}
+                    stroke="#ffffff"
+                    strokeWidth="2"
+                    className="cursor-pointer transition-all hover:opacity-90"
+                    onClick={() => onSelect(seg.key)}
+                  />
+                );
+              })
+            )}
+            <circle cx="110" cy="110" r="46" fill="#ffffff" />
+            <text x="110" y="106" textAnchor="middle" className="fill-slate-500 text-[10px] font-semibold">
+              TOTAL
+            </text>
+            <text x="110" y="122" textAnchor="middle" className="fill-slate-900 text-[11px] font-extrabold">
+              {total >= 1000 ? `${(total / 1000).toFixed(1)}k` : total.toFixed(0)}
+            </text>
+          </svg>
+
+          <div className="flex-1 w-full space-y-2">
+            {segments.map((seg) => {
+              const active = selectedKey === seg.key;
+              return (
+                <button
+                  key={seg.key}
+                  type="button"
+                  onClick={() => onSelect(seg.key)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-left transition ${
+                    active
+                      ? "bg-slate-900 text-white border-slate-900"
+                      : "bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <span
+                      className="w-3.5 h-3.5 rounded-full inline-block shrink-0"
+                      style={{ backgroundColor: seg.color }}
+                    />
+                    {seg.label}
+                  </span>
+                  <span className="text-xs font-bold">
+                    {formatRM(seg.value)} ({seg.pct.toFixed(1)}%)
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    function App() {
+      const [selectedMonth, setSelectedMonth] = useState(currentMonthKey());
+      const [userName, setUserName] = useState(() => readStorage(USERNAME_KEY, ""));
+      const [activeTab, setActiveTab] = useState("overview");
+      const [entryType, setEntryType] = useState("spend");
+      const [propSubTab, setPropSubTab] = useState("summary");
+
+      const [categories, setCategories] = useState(() => {
+        const saved = readStorage(CATEGORIES_KEY, null);
+        if (!Array.isArray(saved) || saved.length === 0) return DEFAULT_CATEGORIES;
+        const byId = new Map(saved.map((c) => [c.id, c]));
+        DEFAULT_CATEGORIES.forEach((dc) => {
+          if (!byId.has(dc.id)) byId.set(dc.id, dc);
+        });
+        return Array.from(byId.values());
+      });
+
+      const [chargeType, setChargeType] = useState(PROPERTY_CHARGE_TYPES[0]);
+      const [tenureMonths, setTenureMonths] = useState("1");
+      const [recurringMode, setRecurringMode] = useState("single");
+
+      const [vault, setVault] = useState(() =>
+        readStorage(STORAGE_KEY, {
+          expenses: [],
+          incomes: [],
+          propertyRentals: [],
+          propertyCharges: []
+        })
+      );
+
+      const [amount, setAmount] = useState("");
+      const [categoryId, setCategoryId] = useState(DEFAULT_CATEGORIES[0].id);
+      const [incomeSource, setIncomeSource] = useState(INCOME_SOURCES[0]);
+      const [propertyName, setPropertyName] = useState("");
+      const [note, setNote] = useState("");
+      const [showCalcPad, setShowCalcPad] = useState(false);
+
+      const [ocrBusy, setOcrBusy] = useState(false);
+      const [ocrStatus, setOcrStatus] = useState("");
+
+      const [newCatName, setNewCatName] = useState("");
+      const [newCatEmoji, setNewCatEmoji] = useState("📦");
+      const [showCatForm, setShowCatForm] = useState(false);
+
+      const [overviewLevel, setOverviewLevel] = useState("root");
+      const [selectedSlice, setSelectedSlice] = useState(null);
+      const [selectedCategory, setSelectedCategory] = useState(null);
+      const [propSlice, setPropSlice] = useState(null);
+
+      const [editingTx, setEditingTx] = useState(null);
+
+      const [budgets, setBudgets] = useState(() =>
+        readStorage(BUDGETS_KEY, {
+          total: 0,
+          categories: {
+            "work-meal": 600,
+            groceries: 800,
+            dining: 500,
+            transport: 450,
+            utilities: 350,
+            "cc-installment": 600
+          }
+        })
+      );
+      const [showBudgetEditor, setShowBudgetEditor] = useState(false);
+
+      const [lastBackupAt, setLastBackupAt] = useState(() => readStorage(LAST_BACKUP_KEY, ""));
+      const [driveClientId, setDriveClientId] = useState(() => readStorage(DRIVE_CLIENT_ID_KEY, ""));
+      const [driveAccessToken, setDriveAccessToken] = useState("");
+      const [driveFolderId, setDriveFolderId] = useState(() => readStorage(DRIVE_FOLDER_ID_KEY, ""));
+      const [driveLatestFileId, setDriveLatestFileId] = useState(() => readStorage(DRIVE_LATEST_FILE_ID_KEY, ""));
+      const [autoCreateDriveFolder, setAutoCreateDriveFolder] = useState(() => readStorage(DRIVE_AUTO_CREATE_FOLDER_KEY, true) !== false);
+      const [dailyAutoSync, setDailyAutoSync] = useState(() => readStorage(DRIVE_DAILY_SYNC_KEY, false) === true);
+      const [lastDriveSyncDate, setLastDriveSyncDate] = useState(() => readStorage(DRIVE_LAST_SYNC_DATE_KEY, ""));
+      const [driveSyncBusy, setDriveSyncBusy] = useState(false);
+      const [driveStatus, setDriveStatus] = useState("");
+      const [toast, setToast] = useState("");
+
+      const cameraInputRef = useRef(null);
+      const galleryInputRef = useRef(null);
+      const importInputRef = useRef(null);
+
+      useEffect(() => { writeStorage(STORAGE_KEY, vault); }, [vault]);
+      useEffect(() => { writeStorage(CATEGORIES_KEY, categories); }, [categories]);
+      useEffect(() => { writeStorage(USERNAME_KEY, userName); }, [userName]);
+      useEffect(() => { writeStorage(BUDGETS_KEY, budgets); }, [budgets]);
+      useEffect(() => { writeStorage(DRIVE_CLIENT_ID_KEY, driveClientId); }, [driveClientId]);
+      useEffect(() => { writeStorage(DRIVE_FOLDER_ID_KEY, driveFolderId); }, [driveFolderId]);
+      useEffect(() => { writeStorage(DRIVE_LATEST_FILE_ID_KEY, driveLatestFileId); }, [driveLatestFileId]);
+      useEffect(() => { writeStorage(DRIVE_AUTO_CREATE_FOLDER_KEY, autoCreateDriveFolder); }, [autoCreateDriveFolder]);
+      useEffect(() => { writeStorage(DRIVE_DAILY_SYNC_KEY, dailyAutoSync); }, [dailyAutoSync]);
+
+      const notify = (msg) => {
+        setToast(msg);
+        setTimeout(() => setToast((curr) => (curr === msg ? "" : curr)), 3600);
+      };
+
+      const buildBackupPayload = () => ({
+        app: "MyBelanja",
+        exportedAt: new Date().toISOString(),
+        userName,
+        categories,
+        budgets,
+        vault
+      });
+
+      const ensureDriveFolder = async (accessToken) => {
+        if (!autoCreateDriveFolder) return driveFolderId || "";
+        if (driveFolderId) return driveFolderId;
+
+        const query = encodeURIComponent(
+          "name='MyBelanja_Vault' and mimeType='application/vnd.google-apps.folder' and trashed=false"
+        );
+        const searchRes = await fetch(
+          `https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name)`,
+          { headers: { Authorization: `Bearer ${accessToken}` } }
+        );
+        if (!searchRes.ok) throw new Error("Failed to search Drive folder");
+        const searchJson = await searchRes.json();
+        let folderId = searchJson?.files?.[0]?.id || "";
+
+        if (!folderId) {
+          const createRes = await fetch("https://www.googleapis.com/drive/v3/files", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${accessToken}`,
+              "Content-Type": "application/json"
+            },
+            body: JSON.stringify({
+              name: "MyBelanja_Vault",
+              mimeType: "application/vnd.google-apps.folder"
+            })
+          });
+          if (!createRes.ok) throw new Error("Failed to create MyBelanja_Vault folder");
+          const createJson = await createRes.json();
+          folderId = createJson?.id || "";
+        }
+
+        setDriveFolderId(folderId);
+        writeStorage(DRIVE_FOLDER_ID_KEY, folderId);
+        return folderId;
+      };
+
+      const uploadVaultToDrive = async (token, folderIdOverride = "", { silent = false } = {}) => {
+        const activeToken = token || driveAccessToken;
+        if (!activeToken) {
+          if (!silent) notify("Connect Google Drive first.");
+          return;
+        }
+        setDriveSyncBusy(true);
+        try {
+          const folderId = folderIdOverride || (await ensureDriveFolder(activeToken));
+          const jsonText = JSON.stringify(buildBackupPayload(), null, 2);
+          const today = new Date().toISOString().slice(0, 10);
+
+          let latestId = driveLatestFileId;
+          if (!latestId && folderId) {
+            const q = encodeURIComponent(
+              `name='mybelanja-vault-latest.json' and '${folderId}' in parents and trashed=false`
+            );
+            const findRes = await fetch(
+              `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`,
+              { headers: { Authorization: `Bearer ${activeToken}` } }
+            );
+            if (findRes.ok) {
+              const findJson = await findRes.json();
+              latestId = findJson?.files?.[0]?.id || "";
+            }
+          }
+
+          if (latestId) {
+            const patchRes = await fetch(
+              `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(latestId)}?uploadType=media`,
+              {
+                method: "PATCH",
+                headers: {
+                  Authorization: `Bearer ${activeToken}`,
+                  "Content-Type": "application/json"
+                },
+                body: jsonText
+              }
+            );
+            if (!patchRes.ok) throw new Error("Failed to update latest Drive backup");
+          } else {
+            const boundary = "mybelanja_vault_boundary";
+            const meta = {
+              name: "mybelanja-vault-latest.json",
+              mimeType: "application/json",
+              ...(folderId ? { parents: [folderId] } : {})
+            };
+            const body =
+              `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
+              `--${boundary}\r\nContent-Type: application/json\r\n\r\n${jsonText}\r\n--${boundary}--`;
+            const createRes = await fetch(
+              "https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id",
+              {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${activeToken}`,
+                  "Content-Type": `multipart/related; boundary=${boundary}`
+                },
+                body
+              }
+            );
+            if (!createRes.ok) throw new Error("Failed to create latest Drive backup");
+            const created = await createRes.json();
+            latestId = created?.id || "";
+            setDriveLatestFileId(latestId);
+            writeStorage(DRIVE_LATEST_FILE_ID_KEY, latestId);
+          }
+
+          setLastDriveSyncDate(today);
+          writeStorage(DRIVE_LAST_SYNC_DATE_KEY, today);
+          setDriveStatus(`Synced mybelanja-vault-latest.json on ${today}`);
+          if (!silent) notify("Synced to Google Drive!");
+        } catch (err) {
+          setDriveStatus(err?.message || "Google Drive sync failed.");
+          if (!silent) notify("Google Drive sync failed.");
+        } finally {
+          setDriveSyncBusy(false);
+        }
+      };
+
+      const handleConnectGoogleDrive = (promptConsent = false) => {
+        const trimmedId = (driveClientId || "").trim();
+        if (!trimmedId) {
+          notify("Enter your Google OAuth Client ID first.");
+          return;
+        }
+        if (!window.google?.accounts?.oauth2) {
+          notify("Google Sign-In script is still loading — try again in a moment.");
+          return;
+        }
+
+        setDriveSyncBusy(true);
+        setDriveStatus("Requesting Google Drive permission...");
+        try {
+          const tokenClient = window.google.accounts.oauth2.initTokenClient({
+            client_id: trimmedId,
+            scope: "https://www.googleapis.com/auth/drive.file",
+            prompt: promptConsent ? "consent" : "",
+            callback: async (resp) => {
+              if (!resp?.access_token) {
+                setDriveSyncBusy(false);
+                setDriveStatus("Google Drive sign-in was cancelled or blocked.");
+                notify("Google Drive sign-in did not return a token.");
+                return;
+              }
+              setDriveAccessToken(resp.access_token);
+              await uploadVaultToDrive(resp.access_token, "", { silent: false });
+            }
+          });
+          tokenClient.requestAccessToken();
+        } catch {
+          setDriveSyncBusy(false);
+          notify("Could not start Google Drive sign-in.");
+        }
+      };
+
+      const handleRestoreFromDrive = async () => {
+        if (!driveAccessToken) {
+          notify("Connect Google Drive first.");
+          return;
+        }
+        setDriveSyncBusy(true);
+        try {
+          let fileId = driveLatestFileId;
+          if (!fileId) {
+            const q = encodeURIComponent("name='mybelanja-vault-latest.json' and trashed=false");
+            const res = await fetch(
+              `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=1`,
+              { headers: { Authorization: `Bearer ${driveAccessToken}` } }
+            );
+            const json = await res.json();
+            fileId = json?.files?.[0]?.id || "";
+          }
+          if (!fileId) {
+            notify("No mybelanja-vault-latest.json found in Drive yet.");
+            return;
+          }
+          const dlRes = await fetch(
+            `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`,
+            { headers: { Authorization: `Bearer ${driveAccessToken}` } }
+          );
+          if (!dlRes.ok) throw new Error("Download failed");
+          const parsed = await dlRes.json();
+          if (parsed.vault) {
+            setVault({
+              expenses: Array.isArray(parsed.vault.expenses) ? parsed.vault.expenses : [],
+              incomes: Array.isArray(parsed.vault.incomes) ? parsed.vault.incomes : [],
+              propertyRentals: Array.isArray(parsed.vault.propertyRentals) ? parsed.vault.propertyRentals : [],
+              propertyCharges: Array.isArray(parsed.vault.propertyCharges) ? parsed.vault.propertyCharges : []
+            });
+          }
+          if (typeof parsed.userName === "string") setUserName(parsed.userName);
+          if (Array.isArray(parsed.categories) && parsed.categories.length > 0) setCategories(parsed.categories);
+          if (parsed.budgets && typeof parsed.budgets === "object") {
+            setBudgets({
+              total: Number(parsed.budgets.total) || 0,
+              categories: parsed.budgets.categories || {}
+            });
+          }
+          notify("Restored vault from Google Drive!");
+        } catch {
+          notify("Could not restore from Google Drive.");
+        } finally {
+          setDriveSyncBusy(false);
+        }
+      };
+
+      useEffect(() => {
+        if (!dailyAutoSync || !driveAccessToken) return;
+        const today = new Date().toISOString().slice(0, 10);
+        if (lastDriveSyncDate === today) return;
+        uploadVaultToDrive(driveAccessToken, driveFolderId, { silent: true });
+      }, [dailyAutoSync, driveAccessToken, lastDriveSyncDate, vault, budgets, categories, userName]);
+
+      const isDecember = selectedMonth.endsWith("-12");
+
+      const monthExpenses = useMemo(
+        () => vault.expenses.filter((e) => e.month === selectedMonth),
+        [vault.expenses, selectedMonth]
+      );
+      const monthIncomes = useMemo(
+        () => vault.incomes.filter((i) => i.month === selectedMonth),
+        [vault.incomes, selectedMonth]
+      );
+      const monthRentals = useMemo(
+        () => vault.propertyRentals.filter((r) => r.month === selectedMonth),
+        [vault.propertyRentals, selectedMonth]
+      );
+      const monthCharges = useMemo(
+        () => vault.propertyCharges.filter((c) => c.month === selectedMonth),
+        [vault.propertyCharges, selectedMonth]
+      );
+
+      const totalRental = useMemo(
+        () => monthRentals.reduce((s, r) => s + Number(r.amount || 0), 0),
+        [monthRentals]
+      );
+      const totalCharges = useMemo(
+        () => monthCharges.reduce((s, c) => s + Number(c.amount || 0), 0),
+        [monthCharges]
+      );
+      const netPropertyIncome = totalRental - totalCharges;
+
+      const totalDirectIncome = useMemo(
+        () => monthIncomes.reduce((s, i) => s + Number(i.amount || 0), 0),
+        [monthIncomes]
+      );
+      const totalIncome = totalDirectIncome + netPropertyIncome;
+      const totalSpending = useMemo(
+        () => monthExpenses.reduce((s, e) => s + Number(e.amount || 0), 0),
+        [monthExpenses]
+      );
+
+      const categoryMap = useMemo(() => {
+        const map = {};
+        categories.forEach((c) => { map[c.id] = c; });
+        return map;
+      }, [categories]);
+
+      const categoryTotals = useMemo(() => {
+        const map = {};
+        monthExpenses.forEach((e) => {
+          const cid = e.categoryId || categories[0]?.id || "work-meal";
+          map[cid] = (map[cid] || 0) + Number(e.amount || 0);
+        });
+        return Object.entries(map)
+          .map(([cid, value]) => {
+            const cat = categoryMap[cid] || { id: cid, name: cid, emoji: "🧾", color: "#64748b" };
+            return { key: cid, label: `${cat.emoji} ${cat.name}`, value, color: cat.color };
+          })
+          .sort((a, b) => b.value - a.value);
+      }, [monthExpenses, categoryMap, categories]);
+
+      const handleLoadSampleData = () => {
+        const m = selectedMonth;
+        const sampleId = `sample-${Date.now()}`;
+        setVault((prev) => ({
+          expenses: [
+            { id: `${sampleId}-e1`, month: m, date: `${m}-05`, amount: 18.5, note: "Village Grocer", categoryId: "groceries" },
+            { id: `${sampleId}-e2`, month: m, date: `${m}-08`, amount: 34.2, note: "Kopi & Toast", categoryId: "dining" },
+            { id: `${sampleId}-e3`, month: m, date: `${m}-12`, amount: 250, note: "Phone Installment (1/12)", categoryId: "cc-installment" },
+            ...prev.expenses
+          ],
+          incomes: [
+            { id: `${sampleId}-i1`, month: m, date: `${m}-01`, amount: 6500, note: "Monthly Pay", source: "Salary" },
+            ...prev.incomes
+          ],
+          propertyRentals: [
+            { id: `${sampleId}-r1`, month: m, date: `${m}-02`, amount: 2400, note: "Unit 12-03 Rent", property: "Residensi Harmoni" },
+            ...prev.propertyRentals
+          ],
+          propertyCharges: [
+            { id: `${sampleId}-c1`, month: m, date: `${m}-03`, amount: 1150, note: "Mortgage (1/360)", property: "Residensi Harmoni", chargeType: "Home Loan" },
+            { id: `${sampleId}-c2`, month: m, date: `${m}-04`, amount: 280, note: "Maintenance Fee", property: "Residensi Harmoni", chargeType: "Maintenance / Sinking Fund" },
+            ...prev.propertyCharges
+          ]
+        }));
+        notify(`Loaded sample entries for ${m}`);
+      };
+
+      const handleAddCategory = (e) => {
+        e.preventDefault();
+        const trimmed = newCatName.trim();
+        if (!trimmed) return;
+        const id = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${Date.now().toString().slice(-4)}`;
+        const color = PALETTE[categories.length % PALETTE.length];
+        const next = [...categories, { id, name: trimmed, emoji: newCatEmoji || "📦", color }];
+        setCategories(next);
+        setCategoryId(id);
+        setNewCatName("");
+        setShowCatForm(false);
+        notify(`Added category ${newCatEmoji} ${trimmed}`);
+      };
+
+      const appendCalcToken = (token) => {
+        if (token === "C") {
+          setAmount("");
+          return;
+        }
+        if (token === "BACK") {
+          setAmount((prev) => String(prev || "").slice(0, -1));
+          return;
+        }
+        if (token === "=") {
+          const res = evaluateAmountExpr(amount);
+          if (res.ok && Number.isFinite(res.value)) {
+            setAmount(res.value.toFixed(2));
+          } else {
+            notify("Invalid expression.");
+          }
+          return;
+        }
+        setAmount((prev) => `${prev || ""}${token}`);
+      };
+
+      const handleSubmitEntry = (e) => {
+        e.preventDefault();
+        const evalRes = evaluateAmountExpr(amount);
+        const num = evalRes.ok ? evalRes.value : parseFloat(amount);
+        if (!num || num <= 0) {
+          notify("Enter a valid amount or expression greater than 0.");
+          return;
+        }
+
+        const record = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          month: selectedMonth,
+          date: new Date().toISOString().slice(0, 10),
+          amount: num,
+          note: note.trim()
+        };
+
+        const tenure = Math.max(1, Math.min(480, parseInt(tenureMonths, 10) || 1));
+        const isCcInstallment = entryType === "spend" && categoryId === "cc-installment";
+        const isHomeLoan = entryType === "charge" && chargeType === "Home Loan";
+        const createSchedule = recurringMode === "schedule" || ((isCcInstallment || isHomeLoan) && tenure > 1);
+        const scheduleId = createSchedule ? `sched-${Date.now()}-${Math.random().toString(36).slice(2, 5)}` : undefined;
+
+        if (entryType === "spend") {
+          const catObj = categoryMap[categoryId];
+          const finalNote = note.trim() || (catObj ? catObj.name : "Spend");
+          const rows = createSchedule
+            ? buildInstallmentRecords({
+                baseId: record.id,
+                startMonth: selectedMonth,
+                tenureMonths: tenure,
+                amount: num,
+                note: finalNote,
+                extraFields: { categoryId, isRecurringPlan: true },
+                scheduleId
+              })
+            : [{ ...record, categoryId, note: finalNote }];
+
+          setVault((prev) => ({
+            ...prev,
+            expenses: [...rows, ...prev.expenses]
+          }));
+          notify(
+            createSchedule
+              ? `Scheduled ${tenure}x ${formatRM(num)}/mo for ${finalNote}`
+              : `Saved spend ${formatRM(num)}`
+          );
+        } else if (entryType === "income") {
+          setVault((prev) => ({
+            ...prev,
+            incomes: [{ ...record, source: incomeSource }, ...prev.incomes]
+          }));
+          notify(`Saved ${incomeSource} ${formatRM(num)}`);
+        } else if (entryType === "rental") {
+          setVault((prev) => ({
+            ...prev,
+            propertyRentals: [{ ...record, property: propertyName.trim() || "Property A" }, ...prev.propertyRentals]
+          }));
+          notify(`Saved rental ${formatRM(num)}`);
+        } else if (entryType === "charge") {
+          const finalNote = note.trim() || chargeType;
+          const prop = propertyName.trim() || "Property A";
+          const rows = createSchedule
+            ? buildInstallmentRecords({
+                baseId: record.id,
+                startMonth: selectedMonth,
+                tenureMonths: tenure,
+                amount: num,
+                note: finalNote,
+                extraFields: { chargeType, property: prop, isRecurringPlan: true },
+                scheduleId
+              })
+            : [{ ...record, chargeType, property: prop, note: finalNote }];
+
+          setVault((prev) => ({
+            ...prev,
+            propertyCharges: [...rows, ...prev.propertyCharges]
+          }));
+          notify(
+            createSchedule
+              ? `Scheduled ${tenure}x ${formatRM(num)}/mo ${chargeType} for ${prop}`
+              : `Saved ${chargeType} ${formatRM(num)}`
+          );
+        }
+
+        setAmount("");
+        setNote("");
+        setTenureMonths("1");
+        setRecurringMode("single");
+        setOcrStatus("");
+      };
+
+      const handleCameraCapture = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file) return;
+
+        setEntryType("spend");
+        const fallbackNote = file.name.replace(/\.[^.]+$/, "").replace(/[_-]+/g, " ");
+        if (!note) setNote(fallbackNote || "Receipt");
+
+        if (!window.Tesseract?.recognize) {
+          notify("OCR library unavailable — please enter the amount manually.");
+          return;
+        }
+
+        setOcrBusy(true);
+        setOcrStatus("Scanning receipt...");
+        try {
+          const canvas = await preprocessReceiptImage(file);
+          const result = await window.Tesseract.recognize(canvas, "eng", {
+            logger: (m) => {
+              if (m.status === "recognizing text" && typeof m.progress === "number") {
+                setOcrStatus(`Reading receipt... ${Math.round(m.progress * 100)}%`);
+              }
+            }
+          });
+          const text = result?.data?.text || "";
+          const parsed = parseReceiptText(text);
+
+          if (parsed.amount) setAmount(parsed.amount);
+          if (parsed.note) setNote(parsed.note);
+
+          let matchedCat = null;
+          if (parsed.suggestedGroup) {
+            matchedCat = categories.find((c) => c.id === parsed.suggestedGroup) || null;
+          }
+          if (!matchedCat) {
+            const noteLower = (parsed.note || text || "").toLowerCase();
+            const scored = categories
+              .map((cat) => {
+                const tokens = cat.name
+                  .toLowerCase()
+                  .split(/[^a-z0-9]+/)
+                  .filter((t) => t.length >= 3);
+                const hits = tokens.reduce((acc, tok) => acc + (noteLower.includes(tok) ? 1 : 0), 0);
+                return { cat, hits };
+              })
+              .filter((x) => x.hits > 0)
+              .sort((a, b) => b.hits - a.hits);
+            if (scored.length > 0) matchedCat = scored[0].cat;
+          }
+          if (matchedCat) setCategoryId(matchedCat.id);
+
+          const catLabel = matchedCat ? `${matchedCat.emoji} ${matchedCat.name}` : null;
+          if (parsed.amount) {
+            setOcrStatus(
+              catLabel
+                ? `Detected RM ${parsed.amount} • Category: ${catLabel} — review & tap Save.`
+                : `Detected RM ${parsed.amount} — review & tap Save.`
+            );
+            notify(catLabel ? `Receipt read: RM ${parsed.amount} (${catLabel})` : `Receipt read: RM ${parsed.amount}`);
+          } else {
+            setOcrStatus(
+              catLabel
+                ? `Category matched: ${catLabel}. Could not detect total — enter amount manually.`
+                : "Could not detect total clearly — enter amount manually."
+            );
+            notify("No total detected. Please type the amount manually.");
+          }
+        } catch {
+          setOcrStatus("Receipt scan failed — enter amount manually.");
+          notify("Receipt scan failed. Please type the amount manually.");
+        } finally {
+          setOcrBusy(false);
+        }
+      };
+
+      const openEditTx = (kind, item) => {
+        setEditingTx({
+          kind,
+          id: item.id,
+          date: item.date || `${item.month || selectedMonth}-01`,
+          amount: String(item.amount ?? ""),
+          note: item.note || "",
+          categoryId: item.categoryId || categories[0]?.id || "work-meal",
+          source: item.source || INCOME_SOURCES[0],
+          property: item.property || "Property A",
+          chargeType: item.chargeType || PROPERTY_CHARGE_TYPES[0]
+        });
+      };
+
+      const handleSaveEditTx = (e) => {
+        e.preventDefault();
+        if (!editingTx) return;
+        const editEval = evaluateAmountExpr(editingTx.amount);
+        const num = editEval.ok ? editEval.value : parseFloat(editingTx.amount);
+        if (!num || num <= 0) {
+          notify("Enter a valid amount or expression greater than 0.");
+          return;
+        }
+        const nextMonth = (editingTx.date || "").slice(0, 7) || selectedMonth;
+        const trimmedNote = (editingTx.note || "").trim();
+
+        setVault((prev) => {
+          if (editingTx.kind === "expense") {
+            return {
+              ...prev,
+              expenses: prev.expenses.map((it) =>
+                it.id === editingTx.id
+                  ? { ...it, date: editingTx.date, month: nextMonth, amount: num, note: trimmedNote, categoryId: editingTx.categoryId }
+                  : it
+              )
+            };
+          }
+          if (editingTx.kind === "income") {
+            return {
+              ...prev,
+              incomes: prev.incomes.map((it) =>
+                it.id === editingTx.id
+                  ? { ...it, date: editingTx.date, month: nextMonth, amount: num, note: trimmedNote, source: editingTx.source }
+                  : it
+              )
+            };
+          }
+          if (editingTx.kind === "rental") {
+            return {
+              ...prev,
+              propertyRentals: prev.propertyRentals.map((it) =>
+                it.id === editingTx.id
+                  ? { ...it, date: editingTx.date, month: nextMonth, amount: num, note: trimmedNote, property: (editingTx.property || "Property A").trim() || "Property A" }
+                  : it
+              )
+            };
+          }
+          if (editingTx.kind === "charge") {
+            return {
+              ...prev,
+              propertyCharges: prev.propertyCharges.map((it) =>
+                it.id === editingTx.id
+                  ? {
+                      ...it,
+                      date: editingTx.date,
+                      month: nextMonth,
+                      amount: num,
+                      note: trimmedNote,
+                      property: (editingTx.property || "Property A").trim() || "Property A",
+                      chargeType: editingTx.chargeType || PROPERTY_CHARGE_TYPES[0]
+                    }
+                  : it
+              )
+            };
+          }
+          return prev;
+        });
+
+        setEditingTx(null);
+        notify("Updated transaction.");
+      };
+
+      const handleDeleteTx = (kind, id) => {
+        setVault((prev) => {
+          if (kind === "expense") return { ...prev, expenses: prev.expenses.filter((x) => x.id !== id) };
+          if (kind === "income") return { ...prev, incomes: prev.incomes.filter((x) => x.id !== id) };
+          if (kind === "rental") return { ...prev, propertyRentals: prev.propertyRentals.filter((x) => x.id !== id) };
+          if (kind === "charge") return { ...prev, propertyCharges: prev.propertyCharges.filter((x) => x.id !== id) };
+          return prev;
+        });
+        setEditingTx(null);
+        notify("Deleted transaction.");
+      };
+
+      const handleExportJson = () => {
+        const nowIso = new Date().toISOString();
+        const payload = buildBackupPayload();
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `mybelanja-backup-${selectedMonth}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setLastBackupAt(nowIso);
+        writeStorage(LAST_BACKUP_KEY, nowIso);
+        notify("Downloaded JSON backup.");
+      };
+
+      const handleImportJson = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || "{}"));
+            if (parsed.vault) {
+              setVault({
+                expenses: Array.isArray(parsed.vault.expenses) ? parsed.vault.expenses : [],
+                incomes: Array.isArray(parsed.vault.incomes) ? parsed.vault.incomes : [],
+                propertyRentals: Array.isArray(parsed.vault.propertyRentals) ? parsed.vault.propertyRentals : [],
+                propertyCharges: Array.isArray(parsed.vault.propertyCharges) ? parsed.vault.propertyCharges : []
+              });
+            }
+            if (typeof parsed.userName === "string") setUserName(parsed.userName);
+            if (Array.isArray(parsed.categories) && parsed.categories.length > 0) setCategories(parsed.categories);
+            if (parsed.budgets && typeof parsed.budgets === "object") {
+              setBudgets({
+                total: Number(parsed.budgets.total) || 0,
+                categories: parsed.budgets.categories && typeof parsed.budgets.categories === "object"
+                  ? parsed.budgets.categories
+                  : {}
+              });
+            }
+            notify("Restored backup successfully.");
+          } catch {
+            notify("Invalid JSON backup file.");
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = "";
+      };
+
+      const overviewRootSlices = [
+        { key: "income", label: "Income", value: totalIncome, color: "#10b981" },
+        { key: "spending", label: "Spending", value: totalSpending, color: "#ef4444" }
+      ];
+
+      const propertySlices = [
+        { key: "rental", label: "Rental Income", value: totalRental, color: "#10b981" },
+        { key: "charges", label: "Property Charges", value: totalCharges, color: "#f97316" }
+      ];
+
+      const groupedPropertyRentals = useMemo(() => {
+        const map = {};
+        monthRentals.forEach((r) => {
+          const prop = r.property || "Property A";
+          if (!map[prop]) map[prop] = { total: 0, items: [] };
+          map[prop].total += Number(r.amount || 0);
+          map[prop].items.push(r);
+        });
+        return Object.entries(map);
+      }, [monthRentals]);
+
+      const groupedPropertyCharges = useMemo(() => {
+        const map = {};
+        monthCharges.forEach((c) => {
+          const prop = c.property || "Property A";
+          if (!map[prop]) map[prop] = { total: 0, items: [] };
+          map[prop].total += Number(c.amount || 0);
+          map[prop].items.push(c);
+        });
+        return Object.entries(map);
+      }, [monthCharges]);
+
+      const yearlySummary = useMemo(() => {
+        const year = selectedMonth.slice(0, 4);
+        const exp = vault.expenses.filter((e) => e.month.startsWith(year)).reduce((s, x) => s + Number(x.amount || 0), 0);
+        const inc = vault.incomes.filter((i) => i.month.startsWith(year)).reduce((s, x) => s + Number(x.amount || 0), 0);
+        const rent = vault.propertyRentals.filter((r) => r.month.startsWith(year)).reduce((s, x) => s + Number(x.amount || 0), 0);
+        const chg = vault.propertyCharges.filter((c) => c.month.startsWith(year)).reduce((s, x) => s + Number(x.amount || 0), 0);
+        const netRent = rent - chg;
+        return { year, exp, inc: inc + netRent, rent, chg, netRent };
+      }, [vault, selectedMonth]);
+
+      const evalPreviewAmount = useMemo(() => {
+        const r = evaluateAmountExpr(amount);
+        return r.ok ? r.value : (parseFloat(amount) || 0);
+      }, [amount]);
+
+      return (
+        <div className="max-w-5xl mx-auto p-3 sm:p-6 space-y-5">
+          {toast && (
+            <div className="fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg">
+              {toast}
+            </div>
+          )}
+
+          {/* Header */}
+          <header className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div>
+                <h1 className="text-xl font-extrabold tracking-tight text-slate-900">MyBelanja</h1>
+                <p className="text-xs text-slate-500">
+                  {userName ? `${userName} • ` : ""}Snap Bills, Log Rent, Stay Sharp • {selectedMonth}
+                </p>
+              </div>
+              <input
+                type="text"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                placeholder="Your name"
+                aria-label="Your name"
+                className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold bg-slate-50 focus:bg-white w-36 sm:w-44"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleLoadSampleData}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold border border-slate-200"
+              >
+                + Sample Data
+              </button>
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => {
+                  setSelectedMonth(e.target.value || currentMonthKey());
+                  setOverviewLevel("root");
+                  setSelectedSlice(null);
+                  setSelectedCategory(null);
+                  setPropSlice(null);
+                }}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+              />
+              <button
+                type="button"
+                disabled={ocrBusy}
+                onClick={() => cameraInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-500 disabled:opacity-60 text-slate-950 text-xs font-extrabold"
+              >
+                {ocrBusy ? "⏳ Scanning..." : "📷 Snap Receipt"}
+              </button>
+              <button
+                type="button"
+                disabled={ocrBusy}
+                onClick={() => galleryInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-extrabold"
+              >
+                🖼️ Upload Photo
+              </button>
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                onChange={handleCameraCapture}
+                className="hidden"
+              />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
+                onChange={handleCameraCapture}
+                className="hidden"
+              />
+            </div>
+          </header>
+
+          {/* Navigation Tab Bar */}
+          <nav className="bg-slate-900 p-2 rounded-2xl flex flex-wrap items-center gap-2 shadow-sm">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 px-2">Tabs</span>
+            {[
+              { id: "overview", label: "Overview" },
+              { id: "property", label: "Property Mgmt" },
+              { id: "drive", label: "Google Drive" },
+              ...(isDecember ? [{ id: "yearly", label: "Yearly Summary" }] : [])
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-4 py-2 rounded-xl text-xs font-extrabold transition ${
+                  activeTab === tab.id
+                    ? "bg-emerald-400 text-slate-950 shadow"
+                    : "bg-slate-800 text-slate-200 hover:bg-slate-700"
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          {/* Quick Submission Form */}
+          <section className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  { id: "spend", label: "Spend" },
+                  { id: "income", label: "Income" },
+                  { id: "rental", label: "Property Rental" },
+                  { id: "charge", label: "Property Charge" }
+                ].map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setEntryType(t.id)}
+                    className={`px-3 py-1 rounded-lg text-xs font-bold ${
+                      entryType === t.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowCatForm((v) => !v)}
+                className="text-xs font-bold text-emerald-700 hover:underline"
+              >
+                + New Category
+              </button>
+            </div>
+
+            {ocrStatus && (
+              <div className="px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-900">
+                {ocrStatus}
+              </div>
+            )}
+
+            {showCatForm && (
+              <form onSubmit={handleAddCategory} className="flex flex-wrap items-center gap-2 p-3 bg-emerald-50 rounded-xl border border-emerald-200">
+                <select
+                  value={newCatEmoji}
+                  onChange={(e) => setNewCatEmoji(e.target.value)}
+                  className="px-2.5 py-2 rounded-lg border border-emerald-300 bg-white text-sm"
+                >
+                  {EMOJI_CHOICES.map((em) => <option key={em} value={em}>{em}</option>)}
+                </select>
+                <input
+                  type="text"
+                  value={newCatName}
+                  onChange={(e) => setNewCatName(e.target.value)}
+                  placeholder="Category name (e.g. Gym, Tuition)"
+                  className="flex-1 min-w-[180px] px-3 py-2 rounded-lg border border-emerald-300 bg-white text-sm"
+                />
+                <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-xs font-extrabold">
+                  Add
+                </button>
+              </form>
+            )}
+
+            <form onSubmit={handleSubmitEntry} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
+              <div className="sm:col-span-3 relative">
+                <div className="flex items-center rounded-xl border border-slate-300 bg-white focus-within:ring-2 focus-within:ring-emerald-500/30 focus-within:border-emerald-500 overflow-hidden">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={amount}
+                    onChange={(e) => setAmount(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && hasMathOperator(amount)) {
+                        e.preventDefault();
+                        const res = evaluateAmountExpr(amount);
+                        if (res.ok && res.value > 0) {
+                          setAmount(res.value.toFixed(2));
+                        } else {
+                          notify("Invalid calculation.");
+                        }
+                      }
+                    }}
+                    onBlur={() => {
+                      if (hasMathOperator(amount)) {
+                        const res = evaluateAmountExpr(amount);
+                        if (res.ok && res.value > 0) setAmount(res.value.toFixed(2));
+                      }
+                    }}
+                    placeholder="Amount or calc (e.g. 12+4.5*2)"
+                    aria-label="Amount or calculator expression"
+                    className="w-full px-3 py-2.5 text-sm font-semibold bg-transparent outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowCalcPad((v) => !v)}
+                    title="Toggle calculator keypad"
+                    aria-label="Toggle calculator keypad"
+                    className={`px-2.5 py-2.5 text-xs font-extrabold border-l border-slate-200 transition ${
+                      showCalcPad ? "bg-slate-900 text-emerald-400" : "bg-slate-50 hover:bg-slate-100 text-slate-700"
+                    }`}
+                  >
+                    🧮
+                  </button>
+                </div>
+
+                {hasMathOperator(amount) && (() => {
+                  const preview = evaluateAmountExpr(amount);
+                  return (
+                    <div className="mt-1 flex items-center justify-between px-2 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900">
+                      <span>{preview.ok && preview.value > 0 ? `= ${formatRM(preview.value)}` : "Checking formula..."}</span>
+                      {preview.ok && preview.value > 0 && (
+                        <button type="button" onClick={() => setAmount(preview.value.toFixed(2))} className="underline hover:text-emerald-700">
+                          Apply
+                        </button>
+                      )}
+                    </div>
+                  );
+                })()}
+
+                {showCalcPad && (
+                  <div className="mt-1.5 p-2.5 rounded-xl bg-slate-900 text-white shadow-lg border border-slate-700 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px] text-slate-300 px-0.5">
+                      <span className="font-bold">Quick Calc</span>
+                      <button type="button" onClick={() => setShowCalcPad(false)} className="text-slate-400 hover:text-white font-bold">
+                        Hide
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-4 gap-1.5 text-xs font-extrabold">
+                      {["C", "BACK", "(", ")", "7", "8", "9", "/", "4", "5", "6", "*", "1", "2", "3", "-", "0", ".", "=", "+"].map((tok) => (
+                        <button
+                          key={tok}
+                          type="button"
+                          onClick={() => appendCalcToken(tok)}
+                          className={`py-2 rounded-lg transition ${
+                            tok === "="
+                              ? "bg-emerald-500 hover:bg-emerald-400 text-slate-950"
+                              : ["+", "-", "*", "/", "(", ")"].includes(tok)
+                              ? "bg-slate-700 hover:bg-slate-600 text-amber-300"
+                              : tok === "C" || tok === "BACK"
+                              ? "bg-rose-900/70 hover:bg-rose-800 text-rose-100"
+                              : "bg-slate-800 hover:bg-slate-700 text-white"
+                          }`}
+                        >
+                          {tok === "BACK" ? "⌫" : tok}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {entryType === "spend" && (
+                <select
+                  value={categoryId}
+                  onChange={(e) => setCategoryId(e.target.value)}
+                  className="sm:col-span-3 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>
+                  ))}
+                </select>
+              )}
+
+              {entryType === "income" && (
+                <select
+                  value={incomeSource}
+                  onChange={(e) => setIncomeSource(e.target.value)}
+                  className="sm:col-span-3 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                >
+                  {INCOME_SOURCES.map((src) => <option key={src} value={src}>{src}</option>)}
+                </select>
+              )}
+
+              {entryType === "rental" && (
+                <input
+                  type="text"
+                  value={propertyName}
+                  onChange={(e) => setPropertyName(e.target.value)}
+                  placeholder="Property name (e.g. Condo A)"
+                  className="sm:col-span-3 px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                />
+              )}
+
+              {entryType === "charge" && (
+                <div className="sm:col-span-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={propertyName}
+                    onChange={(e) => setPropertyName(e.target.value)}
+                    placeholder="Property (e.g. Condo A)"
+                    className="px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+                  />
+                  <select
+                    value={chargeType}
+                    onChange={(e) => setChargeType(e.target.value)}
+                    className="px-2.5 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                  >
+                    {PROPERTY_CHARGE_TYPES.map((ct) => <option key={ct} value={ct}>{ct}</option>)}
+                  </select>
+                </div>
+              )}
+
+              <input
+                type="text"
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Note / Merchant"
+                className="sm:col-span-4 px-3 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+
+              <button
+                type="submit"
+                className="sm:col-span-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold"
+              >
+                Save
+              </button>
+            </form>
+
+            {((entryType === "spend" && categoryId === "cc-installment") ||
+              (entryType === "charge" && chargeType === "Home Loan") ||
+              recurringMode === "schedule") && (
+              <div className="flex flex-wrap items-center gap-3 p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs">
+                <span className="font-extrabold text-indigo-950">Recurring Tenure Plan:</span>
+                <label className="flex items-center gap-1.5 font-semibold text-slate-700">
+                  <span>Tenure (months)</span>
+                  <input
+                    type="number"
+                    min="1"
+                    max="480"
+                    value={tenureMonths}
+                    onChange={(e) => setTenureMonths(e.target.value)}
+                    className="w-20 px-2.5 py-1.5 rounded-lg border border-indigo-300 bg-white font-bold text-slate-900"
+                  />
+                </label>
+                <span className="text-slate-600">
+                  Starts <strong>{selectedMonth}</strong> • {formatRM(evalPreviewAmount)}/mo ×{" "}
+                  {Math.max(1, parseInt(tenureMonths, 10) || 1)} ={" "}
+                  <strong>{formatRM(evalPreviewAmount * Math.max(1, parseInt(tenureMonths, 10) || 1))}</strong> total
+                </span>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px] text-slate-500">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={recurringMode === "schedule"}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setRecurringMode(checked ? "schedule" : "single");
+                    if (checked && (parseInt(tenureMonths, 10) || 1) <= 1) setTenureMonths("12");
+                  }}
+                  className="rounded border-slate-300"
+                />
+                <span>Repeat monthly for a tenure (auto-enabled for Credit Card Installment &amp; Home Loan when tenure &gt; 1)</span>
+              </label>
+            </div>
+          </section>
+
+          {/* OVERVIEW TAB */}
+          {activeTab === "overview" && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                  <div className="text-xs font-bold text-slate-500">Income (incl. Net Property)</div>
+                  <div className="text-2xl font-extrabold text-emerald-600 mt-1">{formatRM(totalIncome)}</div>
+                </div>
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                  <div className="text-xs font-bold text-slate-500">Monthly Spending</div>
+                  <div className="text-2xl font-extrabold text-rose-600 mt-1">{formatRM(totalSpending)}</div>
+                </div>
+                <div className="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+                  <div className="text-xs font-bold text-slate-500">Net Cashflow</div>
+                  <div className={`text-2xl font-extrabold mt-1 ${totalIncome - totalSpending >= 0 ? "text-slate-900" : "text-rose-600"}`}>
+                    {formatRM(totalIncome - totalSpending)}
+                  </div>
+                </div>
+              </div>
+
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">Interactive Breakdown</h2>
+                    <p className="text-xs text-slate-500">
+                      {overviewLevel === "root" && "Click Spending to drill into Categories."}
+                      {overviewLevel === "categories" && "Click a Category slice to view Itemised Details."}
+                      {overviewLevel === "items" && `Itemised details for ${categoryMap[selectedCategory]?.name || "Category"}.`}
+                    </p>
+                  </div>
+                  {overviewLevel !== "root" && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (overviewLevel === "items") {
+                          setOverviewLevel("categories");
+                          setSelectedCategory(null);
+                        } else {
+                          setOverviewLevel("root");
+                          setSelectedSlice(null);
+                        }
+                      }}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+                    >
+                      ← Back
+                    </button>
+                  )}
+                </div>
+
+                {overviewLevel === "root" && (
+                  <PieChart
+                    slices={overviewRootSlices}
+                    selectedKey={selectedSlice}
+                    onSelect={(key) => {
+                      setSelectedSlice(key);
+                      if (key === "spending") setOverviewLevel("categories");
+                    }}
+                  />
+                )}
+
+                {overviewLevel === "categories" && (
+                  <PieChart
+                    slices={categoryTotals}
+                    selectedKey={selectedCategory}
+                    onSelect={(cid) => {
+                      setSelectedCategory(cid);
+                      setOverviewLevel("items");
+                    }}
+                  />
+                )}
+
+                {overviewLevel === "items" && (
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                    {monthExpenses
+                      .filter((e) => e.categoryId === selectedCategory)
+                      .map((item) => (
+                        <div key={item.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm bg-white">
+                          <div>
+                            <div className="font-semibold text-slate-900">{item.note || "Expense"}</div>
+                            <div className="text-xs text-slate-500">{item.date}</div>
+                          </div>
+                          <div className="flex items-center gap-3">
+                            <span className="font-extrabold text-rose-600">{formatRM(item.amount)}</span>
+                            <button
+                              type="button"
+                              onClick={() => openEditTx("expense", item)}
+                              className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+                            >
+                              Edit
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">Budgets vs. Actual ({selectedMonth})</h2>
+                    <p className="text-xs text-slate-500">
+                      {(() => {
+                        const catBudgetSum = Object.values(budgets.categories || {}).reduce((s, n) => s + (Number(n) || 0), 0);
+                        const activeCap = Number(budgets.total) > 0 ? Number(budgets.total) : catBudgetSum;
+                        if (!activeCap) return "Set a monthly or category budget to track remaining allowance.";
+                        const remaining = activeCap - totalSpending;
+                        return remaining >= 0
+                          ? `${formatRM(remaining)} remaining of ${formatRM(activeCap)} cap`
+                          : `Over budget by ${formatRM(Math.abs(remaining))} (cap ${formatRM(activeCap)})`;
+                      })()}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowBudgetEditor((v) => !v)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold"
+                  >
+                    {showBudgetEditor ? "Done" : "Edit Budgets"}
+                  </button>
+                </div>
+
+                {showBudgetEditor && (
+                  <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
+                    <label className="block space-y-1 max-w-xs">
+                      <span className="text-xs font-bold text-slate-700">Total Monthly Spend Cap (RM, 0 = auto-sum categories)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="10"
+                        value={budgets.total ?? 0}
+                        onChange={(e) => setBudgets((prev) => ({ ...prev, total: Math.max(0, Number(e.target.value) || 0) }))}
+                        className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-bold"
+                      />
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {categories.map((cat) => (
+                        <label key={cat.id} className="flex items-center justify-between gap-2 bg-white p-2 rounded-xl border border-slate-200 text-xs">
+                          <span className="font-semibold truncate">{cat.emoji} {cat.name}</span>
+                          <input
+                            type="number"
+                            min="0"
+                            step="10"
+                            value={budgets.categories?.[cat.id] ?? 0}
+                            onChange={(e) => {
+                              const val = Math.max(0, Number(e.target.value) || 0);
+                              setBudgets((prev) => ({
+                                ...prev,
+                                categories: { ...(prev.categories || {}), [cat.id]: val }
+                              }));
+                            }}
+                            className="w-24 px-2 py-1 rounded-lg border border-slate-300 text-right font-bold"
+                          />
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                <div className="space-y-2.5">
+                  {categories
+                    .filter((cat) => (Number(budgets.categories?.[cat.id]) || 0) > 0 || categoryTotals.some((t) => t.key === cat.id))
+                    .map((cat) => {
+                      const spent = categoryTotals.find((t) => t.key === cat.id)?.value || 0;
+                      const cap = Number(budgets.categories?.[cat.id]) || 0;
+                      const pct = cap > 0 ? Math.min(100, (spent / cap) * 100) : 0;
+                      const over = cap > 0 && spent > cap;
+                      return (
+                        <div key={cat.id} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs font-bold">
+                            <span className="text-slate-800">{cat.emoji} {cat.name}</span>
+                            <span className={over ? "text-rose-600" : "text-slate-600"}>
+                              {formatRM(spent)} {cap > 0 ? `/ ${formatRM(cap)}` : "(no cap)"}
+                            </span>
+                          </div>
+                          {cap > 0 && (
+                            <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                className={`h-full transition-all ${over ? "bg-rose-500" : pct >= 80 ? "bg-amber-400" : "bg-emerald-500"}`}
+                                style={{ width: `${pct}%` }}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                </div>
+              </section>
+
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-extrabold text-slate-900">Transactions ({selectedMonth})</h2>
+                  <span className="text-xs text-slate-500">Click Edit to update date, amount, or name</span>
+                </div>
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {[
+                    ...monthExpenses.map((x) => ({ ...x, _kind: "expense", _label: categoryMap[x.categoryId]?.name || "Spend", _color: "text-rose-600" })),
+                    ...monthIncomes.map((x) => ({ ...x, _kind: "income", _label: x.source || "Income", _color: "text-emerald-600" }))
+                  ]
+                    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
+                    .map((tx) => (
+                      <div key={`${tx._kind}-${tx.id}`} className="flex items-center justify-between gap-3 px-4 py-3 text-sm bg-white">
+                        <div>
+                          <div className="font-semibold text-slate-900">{tx.note || tx._label}</div>
+                          <div className="text-xs text-slate-500">{tx.date} • {tx._label}</div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className={`font-extrabold ${tx._color}`}>{formatRM(tx.amount)}</span>
+                          <button
+                            type="button"
+                            onClick={() => openEditTx(tx._kind, tx)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  {monthExpenses.length === 0 && monthIncomes.length === 0 && (
+                    <div className="p-4 text-sm text-slate-500">No spend or income transactions for {selectedMonth}.</div>
+                  )}
+                </div>
+              </section>
+            </div>
+          )}
+
+          {/* PROPERTY MANAGEMENT TAB */}
+          {activeTab === "property" && (
+            <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <div className="flex flex-wrap gap-2">
+                {[
+                  { id: "summary", label: "Summary" },
+                  { id: "income", label: "Income (Rental)" },
+                  { id: "charges", label: "Property Charges" }
+                ].map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    onClick={() => setPropSubTab(sub.id)}
+                    className={`px-3.5 py-1.5 rounded-xl text-xs font-extrabold ${
+                      propSubTab === sub.id ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700"
+                    }`}
+                  >
+                    {sub.label}
+                  </button>
+                ))}
+              </div>
+
+              {propSubTab === "summary" && (
+                <div className="space-y-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                      <div className="text-xs font-bold text-emerald-800">Rental Income</div>
+                      <div className="text-xl font-extrabold text-emerald-700 mt-1">{formatRM(totalRental)}</div>
+                    </div>
+                    <div className="p-4 rounded-xl bg-orange-50 border border-orange-200">
+                      <div className="text-xs font-bold text-orange-800">Property Charges</div>
+                      <div className="text-xl font-extrabold text-orange-700 mt-1">{formatRM(totalCharges)}</div>
+                    </div>
+                    <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                      <div className="text-xs font-bold text-slate-600">Net Property Income</div>
+                      <div className="text-xl font-extrabold text-slate-900 mt-1">{formatRM(netPropertyIncome)}</div>
+                    </div>
+                  </div>
+
+                  <PieChart
+                    slices={propertySlices}
+                    selectedKey={propSlice}
+                    onSelect={(key) => setPropSlice((curr) => (curr === key ? null : key))}
+                  />
+
+                  {propSlice === "rental" && (
+                    <div className="space-y-3 pt-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">Rental Breakdown by Property</h3>
+                      {groupedPropertyRentals.length === 0 ? (
+                        <p className="text-xs text-slate-500">No rental entries recorded for {selectedMonth}.</p>
+                      ) : (
+                        groupedPropertyRentals.map(([prop, info]) => (
+                          <div key={prop} className="border border-slate-200 rounded-xl p-3 space-y-1.5">
+                            <div className="flex justify-between text-sm font-extrabold text-emerald-700">
+                              <span>{prop}</span>
+                              <span>{formatRM(info.total)}</span>
+                            </div>
+                            {info.items.map((it) => (
+                              <div key={it.id} className="flex justify-between text-xs text-slate-600 pl-2">
+                                <span>{it.date} • {it.note || "Rental"}</span>
+                                <span>{formatRM(it.amount)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+
+                  {propSlice === "charges" && (
+                    <div className="space-y-3 pt-2">
+                      <h3 className="text-sm font-extrabold text-slate-900">Charges Breakdown by Property</h3>
+                      {groupedPropertyCharges.length === 0 ? (
+                        <p className="text-xs text-slate-500">No property charges recorded for {selectedMonth}.</p>
+                      ) : (
+                        groupedPropertyCharges.map(([prop, info]) => (
+                          <div key={prop} className="border border-slate-200 rounded-xl p-3 space-y-1.5">
+                            <div className="flex justify-between text-sm font-extrabold text-orange-700">
+                              <span>{prop}</span>
+                              <span>{formatRM(info.total)}</span>
+                            </div>
+                            {info.items.map((it) => (
+                              <div key={it.id} className="flex justify-between text-xs text-slate-600 pl-2">
+                                <span>{it.date} • {it.chargeType || "Charge"} • {it.note || "Charge"}</span>
+                                <span>{formatRM(it.amount)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        ))
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {propSubTab === "income" && (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  {monthRentals.length === 0 ? (
+                    <div className="p-4 text-sm text-slate-500">No rental income entries for {selectedMonth}.</div>
+                  ) : (
+                    monthRentals.map((r) => (
+                      <div key={r.id} className="flex items-center justify-between gap-3 p-3.5 text-sm">
+                        <div>
+                          <div className="font-bold text-slate-900">{r.property}</div>
+                          <div className="text-xs text-slate-500">{r.date} • {r.note || "Rental"}</div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-extrabold text-emerald-600">{formatRM(r.amount)}</span>
+                          <button
+                            type="button"
+                            onClick={() => openEditTx("rental", r)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+
+              {propSubTab === "charges" && (
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl">
+                  {monthCharges.length === 0 ? (
+                    <div className="p-4 text-sm text-slate-500">No property charges for {selectedMonth}.</div>
+                  ) : (
+                    monthCharges.map((c) => (
+                      <div key={c.id} className="flex items-center justify-between gap-3 p-3.5 text-sm">
+                        <div>
+                          <div className="font-bold text-slate-900">{c.property} • {c.chargeType || "Charge"}</div>
+                          <div className="text-xs text-slate-500">{c.date} • {c.note || "Charge"}</div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-extrabold text-orange-600">{formatRM(c.amount)}</span>
+                          <button
+                            type="button"
+                            onClick={() => openEditTx("charge", c)}
+                            className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800"
+                          >
+                            Edit
+                          </button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {/* GOOGLE DRIVE TAB */}
+          {activeTab === "drive" && (
+            <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-base font-extrabold text-slate-900">Google Drive Connect, Auto-Sync &amp; JSON Backup</h2>
+                  <p className="text-xs text-slate-500">
+                    Connect with Google OAuth to auto-sync <code>mybelanja-vault-latest.json</code> into <code>MyBelanja_Vault</code>, or use manual JSON anytime.
+                  </p>
+                </div>
+                {lastBackupAt && (
+                  <span className="text-[11px] font-semibold text-slate-500">
+                    Last exported: {new Date(lastBackupAt).toLocaleString()}
+                  </span>
+                )}
+              </div>
+
+              <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">Direct Google Drive OAuth &amp; Daily Auto-Sync</h3>
+                  <span className="text-[11px] font-bold text-indigo-800">
+                    {driveAccessToken ? "Connected" : "Not connected"}
+                    {lastDriveSyncDate ? ` • Last synced: ${lastDriveSyncDate}` : ""}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input
+                    type="text"
+                    value={driveClientId}
+                    onChange={(e) => setDriveClientId(e.target.value)}
+                    placeholder="Google OAuth Client ID (*.apps.googleusercontent.com)"
+                    className="px-3 py-2 rounded-xl border border-indigo-300 bg-white text-xs font-semibold"
+                  />
+                  <input
+                    type="text"
+                    value={driveFolderId}
+                    onChange={(e) => setDriveFolderId(e.target.value)}
+                    placeholder="Optional Drive Folder ID (auto-created if blank)"
+                    className="px-3 py-2 rounded-xl border border-indigo-300 bg-white text-xs font-semibold"
+                  />
+                </div>
+                <div className="flex flex-wrap gap-4 text-xs font-semibold text-slate-700">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={autoCreateDriveFolder}
+                      onChange={(e) => setAutoCreateDriveFolder(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Auto-create <code>MyBelanja_Vault</code> folder</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={dailyAutoSync}
+                      onChange={(e) => setDailyAutoSync(e.target.checked)}
+                      className="rounded border-slate-300"
+                    />
+                    <span>Auto-sync once per day while app is open</span>
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={driveSyncBusy}
+                    onClick={() => handleConnectGoogleDrive(false)}
+                    className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-extrabold"
+                  >
+                    {driveSyncBusy ? "Syncing..." : driveAccessToken ? "Sync Now" : "Connect Drive & Sync"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={driveSyncBusy || !driveAccessToken}
+                    onClick={handleRestoreFromDrive}
+                    className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-900 border border-indigo-300 text-xs font-extrabold"
+                  >
+                    Restore Latest from Drive
+                  </button>
+                </div>
+                {driveStatus && <p className="text-[11px] font-semibold text-indigo-900">{driveStatus}</p>}
+              </div>
+
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportJson}
+                  className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                >
+                  ⬇ Download Backup JSON
+                </button>
+                <button
+                  type="button"
+                  onClick={() => importInputRef.current?.click()}
+                  className="px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-extrabold"
+                >
+                  ⬆ Upload / Restore JSON
+                </button>
+                <input
+                  ref={importInputRef}
+                  type="file"
+                  accept="application/json"
+                  onChange={handleImportJson}
+                  className="hidden"
+                />
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">How to Back Up to Google Drive</h3>
+                  <ol className="list-decimal list-inside text-xs text-slate-700 space-y-1.5">
+                    <li>Tap <strong>Download Backup JSON</strong> to save <code>mybelanja-YYYY-MM.json</code> to your device.</li>
+                    <li>Open <strong>Google Drive</strong> (web or mobile app) and sign in to your Google account.</li>
+                    <li>Create or open a folder such as <strong>MyBelanja_Vault</strong>.</li>
+                    <li>Tap <strong>+ New → File upload</strong> (or <strong>Upload</strong> on mobile) and select the downloaded JSON file.</li>
+                  </ol>
+                </div>
+
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">How to Restore on Another Device</h3>
+                  <ol className="list-decimal list-inside text-xs text-slate-700 space-y-1.5">
+                    <li>Open <strong>Google Drive</strong> and download your latest <code>mybelanja-*.json</code> backup to your device.</li>
+                    <li>Return to MyBelanja → <strong>Google Drive</strong> tab.</li>
+                    <li>Tap <strong>Upload / Restore JSON</strong> and pick the file to replace your current vault data.</li>
+                  </ol>
+                </div>
+
+                <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">Install on Your Phone</h3>
+                  <div className="text-xs text-slate-700 space-y-2">
+                    <div>
+                      <div className="font-bold text-slate-900">iPhone / iPad (Safari)</div>
+                      <ol className="list-decimal list-inside space-y-1 mt-0.5">
+                        <li>Open MyBelanja in <strong>Safari</strong>.</li>
+                        <li>Tap <strong>Share</strong> (square with arrow), then <strong>Add to Home Screen</strong>.</li>
+                        <li>Tap <strong>Add</strong> to launch it like an app.</li>
+                      </ol>
+                    </div>
+                    <div>
+                      <div className="font-bold text-slate-900">Android (Chrome)</div>
+                      <ol className="list-decimal list-inside space-y-1 mt-0.5">
+                        <li>Open MyBelanja in <strong>Chrome</strong>.</li>
+                        <li>Tap <strong>⋮</strong> (menu) → <strong>Add to Home screen</strong> (or <strong>Install app</strong>).</li>
+                        <li>Confirm to pin the icon to your home screen.</li>
+                      </ol>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* YEARLY SUMMARY TAB (DECEMBER ONLY) */}
+          {activeTab === "yearly" && isDecember && (
+            <section className="bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+              <h2 className="text-base font-extrabold text-slate-900">Yearly Summary ({yearlySummary.year})</h2>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                  <div className="text-xs font-bold text-emerald-800">Total Income</div>
+                  <div className="text-xl font-extrabold text-emerald-700 mt-1">{formatRM(yearlySummary.inc)}</div>
+                </div>
+                <div className="p-4 rounded-xl bg-rose-50 border border-rose-200">
+                  <div className="text-xs font-bold text-rose-800">Total Spending</div>
+                  <div className="text-xl font-extrabold text-rose-700 mt-1">{formatRM(yearlySummary.exp)}</div>
+                </div>
+                <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                  <div className="text-xs font-bold text-slate-600">Net Property Income</div>
+                  <div className="text-xl font-extrabold text-slate-900 mt-1">{formatRM(yearlySummary.netRent)}</div>
+                </div>
+                <div className="p-4 rounded-xl bg-blue-50 border border-blue-200">
+                  <div className="text-xs font-bold text-blue-800">Annual Net</div>
+                  <div className="text-xl font-extrabold text-blue-900 mt-1">{formatRM(yearlySummary.inc - yearlySummary.exp)}</div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* EDIT TRANSACTION MODAL */}
+          {editingTx && (
+            <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+              <form
+                onSubmit={handleSaveEditTx}
+                className="bg-white rounded-2xl p-5 w-full max-w-md shadow-xl border border-slate-200 space-y-3.5"
+              >
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-extrabold text-slate-900">Edit Transaction</h3>
+                  <button
+                    type="button"
+                    onClick={() => setEditingTx(null)}
+                    className="text-xs font-bold text-slate-500 hover:text-slate-900"
+                  >
+                    Close
+                  </button>
+                </div>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-600">Date</span>
+                  <input
+                    type="date"
+                    value={editingTx.date}
+                    onChange={(e) => setEditingTx((prev) => ({ ...prev, date: e.target.value }))}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold"
+                    required
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-600">Amount (RM) — supports + - * /</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    value={editingTx.amount}
+                    onChange={(e) => setEditingTx((prev) => ({ ...prev, amount: e.target.value }))}
+                    onBlur={() => {
+                      if (hasMathOperator(editingTx.amount)) {
+                        const res = evaluateAmountExpr(editingTx.amount);
+                        if (res.ok && res.value > 0) {
+                          setEditingTx((prev) => ({ ...prev, amount: res.value.toFixed(2) }));
+                        }
+                      }
+                    }}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold"
+                    required
+                  />
+                </label>
+
+                <label className="block space-y-1">
+                  <span className="text-xs font-bold text-slate-600">Name / Note</span>
+                  <input
+                    type="text"
+                    value={editingTx.note}
+                    onChange={(e) => setEditingTx((prev) => ({ ...prev, note: e.target.value }))}
+                    placeholder="Merchant or description"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                  />
+                </label>
+
+                {editingTx.kind === "expense" && (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-slate-600">Category</span>
+                    <select
+                      value={editingTx.categoryId}
+                      onChange={(e) => setEditingTx((prev) => ({ ...prev, categoryId: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      {categories.map((c) => (
+                        <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
+                {editingTx.kind === "income" && (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-slate-600">Source</span>
+                    <select
+                      value={editingTx.source}
+                      onChange={(e) => setEditingTx((prev) => ({ ...prev, source: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      {INCOME_SOURCES.map((src) => <option key={src} value={src}>{src}</option>)}
+                    </select>
+                  </label>
+                )}
+
+                {(editingTx.kind === "rental" || editingTx.kind === "charge") && (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-slate-600">Property Name</span>
+                    <input
+                      type="text"
+                      value={editingTx.property}
+                      onChange={(e) => setEditingTx((prev) => ({ ...prev, property: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm"
+                    />
+                  </label>
+                )}
+
+                {editingTx.kind === "charge" && (
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-slate-600">Charge Type</span>
+                    <select
+                      value={editingTx.chargeType || PROPERTY_CHARGE_TYPES[0]}
+                      onChange={(e) => setEditingTx((prev) => ({ ...prev, chargeType: e.target.value }))}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-semibold bg-white"
+                    >
+                      {PROPERTY_CHARGE_TYPES.map((ct) => <option key={ct} value={ct}>{ct}</option>)}
+                    </select>
+                  </label>
+                )}
+
+                <div className="flex items-center justify-between gap-2 pt-2">
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteTx(editingTx.kind, editingTx.id)}
+                    className="px-3.5 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-extrabold"
+                  >
+                    Delete
+                  </button>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingTx(null)}
+                      className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-extrabold"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold"
+                    >
+                      Save Changes
+                    </button>
+                  </div>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+  </script>
+</body>
+</html>
