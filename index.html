@@ -21,6 +21,7 @@
 
     const STORAGE_KEY = "mybelanja_vault_v1";
     const CATEGORIES_KEY = "mybelanja_categories_v1";
+    const USERNAME_KEY = "mybelanja_username_v1";
 
     const DEFAULT_CATEGORIES = [
       { id: "work-meal", name: "Work Day Meal", emoji: "🍱", color: "#f59e0b" },
@@ -266,6 +267,7 @@
 
     function App() {
       const [selectedMonth, setSelectedMonth] = useState(currentMonthKey());
+      const [userName, setUserName] = useState(() => readStorage(USERNAME_KEY, ""));
       const [activeTab, setActiveTab] = useState("overview");
       const [entryType, setEntryType] = useState("spend");
       const [propSubTab, setPropSubTab] = useState("summary");
@@ -308,10 +310,12 @@
       const [lastBackupAt, setLastBackupAt] = useState(() => readStorage("mybelanja_last_backup_v1", ""));
       const [toast, setToast] = useState("");
       const cameraInputRef = useRef(null);
+      const galleryInputRef = useRef(null);
       const importInputRef = useRef(null);
 
       useEffect(() => { writeStorage(STORAGE_KEY, vault); }, [vault]);
       useEffect(() => { writeStorage(CATEGORIES_KEY, categories); }, [categories]);
+      useEffect(() => { writeStorage(USERNAME_KEY, userName); }, [userName]);
 
       const notify = (msg) => {
         setToast(msg);
@@ -576,7 +580,7 @@
 
       const handleExportJson = () => {
         const nowIso = new Date().toISOString();
-        const payload = { exportedAt: nowIso, categories, vault };
+        const payload = { exportedAt: nowIso, userName, categories, vault };
         const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -603,6 +607,9 @@
                 propertyRentals: Array.isArray(parsed.vault.propertyRentals) ? parsed.vault.propertyRentals : [],
                 propertyCharges: Array.isArray(parsed.vault.propertyCharges) ? parsed.vault.propertyCharges : []
               });
+            }
+            if (typeof parsed.userName === "string") {
+              setUserName(parsed.userName);
             }
             if (Array.isArray(parsed.categories) && parsed.categories.length > 0) {
               setCategories(parsed.categories);
@@ -668,9 +675,21 @@
 
           {/* Header */}
           <header className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h1 className="text-xl font-extrabold tracking-tight text-slate-900">MyBelanja</h1>
-              <p className="text-xs text-slate-500">Clean Personal &amp; Property Vault • {selectedMonth}</p>
+            <div className="flex flex-wrap items-center gap-3">
+              <div>
+                <h1 className="text-xl font-extrabold tracking-tight text-slate-900">MyBelanja</h1>
+                <p className="text-xs text-slate-500">
+                  {userName ? `${userName} • ` : ""}Clean Personal &amp; Property Vault • {selectedMonth}
+                </p>
+              </div>
+              <input
+                type="text"
+                value={userName}
+                onChange={(e) => setUserName(e.target.value)}
+                placeholder="Your name"
+                aria-label="Your name"
+                className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold bg-slate-50 focus:bg-white w-36 sm:w-44"
+              />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <input
@@ -693,11 +712,26 @@
               >
                 {ocrBusy ? "⏳ Scanning..." : "📷 Snap Receipt"}
               </button>
+              <button
+                type="button"
+                disabled={ocrBusy}
+                onClick={() => galleryInputRef.current?.click()}
+                className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 disabled:opacity-60 text-white text-xs font-extrabold"
+              >
+                🖼️ Upload Photo
+              </button>
               <input
                 ref={cameraInputRef}
                 type="file"
                 accept="image/*"
                 capture="environment"
+                onChange={handleCameraCapture}
+                className="hidden"
+              />
+              <input
+                ref={galleryInputRef}
+                type="file"
+                accept="image/*"
                 onChange={handleCameraCapture}
                 className="hidden"
               />
@@ -1173,7 +1207,7 @@
                 />
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
                 <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
                   <h3 className="text-sm font-extrabold text-slate-900">How to Back Up to Google Drive</h3>
                   <ol className="list-decimal list-inside text-xs text-slate-700 space-y-1.5">
@@ -1191,6 +1225,28 @@
                     <li>Return to MyBelanja → <strong>Google Drive</strong> tab.</li>
                     <li>Tap <strong>Upload / Restore JSON</strong> and pick the file to replace your current vault data.</li>
                   </ol>
+                </div>
+
+                <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                  <h3 className="text-sm font-extrabold text-slate-900">Install on Your Phone</h3>
+                  <div className="text-xs text-slate-700 space-y-2">
+                    <div>
+                      <div className="font-bold text-slate-900">iPhone / iPad (Safari)</div>
+                      <ol className="list-decimal list-inside space-y-1 mt-0.5">
+                        <li>Open MyBelanja in <strong>Safari</strong>.</li>
+                        <li>Tap <strong>Share</strong> (square with arrow), then <strong>Add to Home Screen</strong>.</li>
+                        <li>Tap <strong>Add</strong> to launch it like an app.</li>
+                      </ol>
+                    </div>
+                    <div>
+                      <div className="font-bold text-slate-900">Android (Chrome)</div>
+                      <ol className="list-decimal list-inside space-y-1 mt-0.5">
+                        <li>Open MyBelanja in <strong>Chrome</strong>.</li>
+                        <li>Tap <strong>⋮</strong> (menu) → <strong>Add to Home screen</strong> (or <strong>Install app</strong>).</li>
+                        <li>Confirm to pin the icon to your home screen.</li>
+                      </ol>
+                    </div>
+                  </div>
                 </div>
               </div>
             </section>
