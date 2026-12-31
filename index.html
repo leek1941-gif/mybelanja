@@ -1,0 +1,2762 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="MyBelanja" />
+  <title>MyBelanja — Expense &amp; Property Tracker</title>
+  <link id="app-favicon" rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 128 128'%3E%3Crect width='128' height='128' rx='28' fill='%23062e23'/%3E%3Cpath d='M64 14L14 58v8h15v46h70V66h15v-8L64 14z' fill='%23fbbf24'/%3E%3Ccircle cx='64' cy='75' r='16' fill='%230f172a' stroke='%23fefce8' stroke-width='3'/%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.6.82/pdf.min.mjs" type="module"></script>
+  <script src="https://accounts.google.com/gsi/client" async defer></script>
+  <style>
+    body { font-family: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    .batik-nav {
+      background-color: #0b2e24;
+      background-image:
+        radial-gradient(circle at 18% 28%, rgba(212, 168, 67, 0.22) 0, rgba(212, 168, 67, 0.22) 6px, transparent 7px),
+        radial-gradient(circle at 18% 28%, transparent 11px, rgba(52, 211, 153, 0.14) 12px, rgba(52, 211, 153, 0.14) 14px, transparent 15px),
+        radial-gradient(circle at 82% 72%, rgba(212, 168, 67, 0.2) 0, rgba(212, 168, 67, 0.2) 7px, transparent 8px),
+        linear-gradient(135deg, rgba(15, 76, 58, 0.96), rgba(9, 36, 29, 0.98));
+      background-size: 64px 64px, 64px 64px, 64px 64px, 100% 100%;
+    }
+  </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen overflow-x-hidden">
+  <div id="root"></div>
+
+  <script>
+    (function () {
+      function showFatalError(title, detail) {
+        var root = document.getElementById("root");
+        if (!root) return;
+        root.innerHTML =
+          '<div style="max-width:640px;margin:32px auto;padding:20px;background:#fff;border:1px solid #fecdd3;border-radius:16px;font-family:system-ui,sans-serif;">' +
+          '<h2 style="margin:0 0 8px;color:#be123c;font-size:16px;font-weight:800;">' + title + '</h2>' +
+          '<pre style="margin:0;padding:12px;background:#fff1f2;color:#881337;border-radius:10px;font-size:12px;white-space:pre-wrap;overflow:auto;">' + String(detail || "") + '</pre>' +
+          '</div>';
+      }
+      window.addEventListener("error", function (event) {
+        if (event && (event.message || event.error)) {
+          showFatalError("Runtime / Script Error", event.error ? (event.error.stack || event.error.message) : event.message);
+        }
+      });
+      window.addEventListener("unhandledrejection", function (event) {
+        var reason = event && event.reason;
+        showFatalError("Unhandled Promise Rejection", reason && reason.stack ? reason.stack : String(reason || "Unknown error"));
+      });
+      window.addEventListener("DOMContentLoaded", function () {
+        if (!window.Babel || typeof window.Babel.transform !== "function") return;
+        var scripts = document.querySelectorAll('script[type="text/babel"]');
+        scripts.forEach(function (el) {
+          var code = el.textContent || "";
+          if (!code.trim()) return;
+          try {
+            window.Babel.transform(code, { presets: ["react"], filename: "index.html" });
+          } catch (err) {
+            showFatalError("Babel JSX Syntax Error", err && (err.stack || err.message) ? (err.stack || err.message) : String(err));
+          }
+        });
+      });
+    })();
+  </script>
+
+  <script type="text/babel">
+    const { useState, useEffect, useMemo, useRef } = React;
+
+    class ErrorBoundary extends React.Component {
+      constructor(props) {
+        super(props);
+        this.state = { error: null };
+      }
+      static getDerivedStateFromError(error) {
+        return { error };
+      }
+      render() {
+        if (this.state.error) {
+          return (
+            <div className="max-w-xl mx-auto my-10 p-6 bg-white rounded-2xl border border-rose-200 shadow-sm space-y-3">
+              <h2 className="text-base font-extrabold text-rose-700">Preview Error</h2>
+              <pre className="text-xs bg-rose-50 text-rose-900 p-3 rounded-xl overflow-auto">
+                {String(this.state.error?.stack || this.state.error?.message || this.state.error)}
+              </pre>
+              <button
+                type="button"
+                onClick={() => this.setState({ error: null })}
+                className="px-4 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+              >
+                Retry
+              </button>
+            </div>
+          );
+        }
+        return this.props.children;
+      }
+    }
+
+    const STORAGE_KEY = "mybelanja_vault_v1";
+    const CATEGORIES_KEY = "mybelanja_categories_v1";
+    const USERNAME_KEY = "mybelanja_username_v1";
+    const WORKSPACE_LABEL_KEY = "mybelanja_workspace_label_v1";
+    const LAST_BACKUP_KEY = "mybelanja_last_backup_v1";
+    const BUDGETS_KEY = "mybelanja_budgets_v1";
+    const DRIVE_CLIENT_ID_KEY = "mybelanja_drive_client_id_v1";
+    const DRIVE_FOLDER_ID_KEY = "mybelanja_drive_folder_id_v1";
+    const DRIVE_LATEST_FILE_ID_KEY = "mybelanja_drive_latest_file_id_v1";
+    const DRIVE_AUTO_CREATE_FOLDER_KEY = "mybelanja_drive_auto_create_folder_v1";
+    const DRIVE_DAILY_SYNC_KEY = "mybelanja_drive_daily_sync_v1";
+    const DRIVE_LAST_SYNC_DATE_KEY = "mybelanja_drive_last_sync_date_v1";
+    const LOGO_DATA_URL_KEY = "mybelanja_logo_data_url_v1";
+    const PAYMENT_METHODS_KEY = "mybelanja_payment_methods_v1";
+    const ISSUANCE_BANKS_KEY = "mybelanja_issuance_banks_v1";
+
+    const DEFAULT_CATEGORIES = [
+      { id: "work-meal", name: "Work Day Meal", emoji: "🍱", color: "#f59e0b" },
+      { id: "groceries", name: "Groceries", emoji: "🛒", color: "#10b981" },
+      { id: "transport", name: "Transport", emoji: "🚗", color: "#3b82f6" },
+      { id: "fuel-tolls", name: "Fuel & Tolls", emoji: "⛽", color: "#2563eb" },
+      { id: "parking-transit", name: "Parking & Transit", emoji: "🅿️", color: "#0284c7" },
+      { id: "utilities", name: "Utilities", emoji: "💡", color: "#8b5cf6" },
+      { id: "telecom-internet", name: "Phone & Internet", emoji: "📱", color: "#7c3aed" },
+      { id: "dining", name: "Dining Out", emoji: "🍜", color: "#ef4444" },
+      { id: "coffee-cafe", name: "Coffee & Cafes", emoji: "☕", color: "#b45309" },
+      { id: "health", name: "Health", emoji: "🩺", color: "#06b6d4" },
+      { id: "shopping", name: "Shopping", emoji: "🛍️", color: "#ec4899" },
+      { id: "electronics-tech", name: "Electronics & Software", emoji: "💻", color: "#4f46e5" },
+      { id: "cc-installment", name: "Credit Card Installment", emoji: "💳", color: "#6366f1" },
+      { id: "subscriptions", name: "Subscriptions & Bills", emoji: "📺", color: "#8b5cf6" },
+      { id: "housing", name: "Housing & Rent", emoji: "🏠", color: "#0ea5e9" },
+      { id: "insurance", name: "Insurance", emoji: "🛡️", color: "#14b8a6" },
+      { id: "education", name: "Education & Courses", emoji: "🎓", color: "#a855f7" },
+      { id: "childcare-family", name: "Childcare & Family", emoji: "👶", color: "#fb7185" },
+      { id: "travel", name: "Travel & Hotels", emoji: "✈️", color: "#0284c7" },
+      { id: "entertainment", name: "Entertainment & Leisure", emoji: "🎬", color: "#f43f5e" },
+      { id: "personal-care", name: "Personal Care & Fitness", emoji: "🏋️", color: "#ec4899" },
+      { id: "gifts", name: "Gifts & Donations", emoji: "🎁", color: "#eab308" },
+      { id: "charity-zakat", name: "Charity & Zakat", emoji: "🕌", color: "#16a34a" },
+      { id: "pets", name: "Pets", emoji: "🐾", color: "#84cc16" },
+      { id: "taxes-fees", name: "Taxes & Fees", emoji: "🧾", color: "#64748b" },
+      { id: "savings-invest", name: "Savings & Investments", emoji: "📈", color: "#059669" }
+    ];
+
+    const PALETTE = ["#f59e0b", "#10b981", "#3b82f6", "#8b5cf6", "#ef4444", "#06b6d4", "#ec4899", "#14b8a6", "#f97316", "#6366f1"];
+    const INCOME_SOURCES = ["Salary", "Dividends"];
+    const DEFAULT_PAYMENT_METHODS = ["Cash", "Credit Card", "DuitNow QR", "SPayLater", "TnG E-Wallet", "GrabPay"];
+    const DEFAULT_ISSUANCE_BANKS = [
+      "Maybank", "CIMB", "Public Bank", "RHB", "Hong Leong", "UOB", "OCBC", "HSBC",
+      "AmBank", "Alliance", "Bank Islam", "Bank Muamalat", "Bank Rakyat", "BSN",
+      "Standard Chartered", "Citibank", "AEON Credit"
+    ];
+    const PROPERTY_CHARGE_TYPES = [
+      "Home Loan",
+      "Assessment / Quit Rent",
+      "Maintenance / Sinking Fund",
+      "Repair & Renovation",
+      "Insurance & Takaful",
+      "Utility / Tax"
+    ];
+
+    function currentMonthKey() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    }
+
+    function todayDateKey() {
+      const now = new Date();
+      return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    }
+
+    function addMonthsKey(monthKey, offset) {
+      const [yStr, mStr] = String(monthKey || currentMonthKey()).split("-");
+      const y = parseInt(yStr, 10) || new Date().getFullYear();
+      const m = (parseInt(mStr, 10) || 1) - 1 + Number(offset || 0);
+      const d = new Date(Date.UTC(y, m, 1));
+      return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+    }
+
+    function buildInstallmentRecords({ baseId, startMonth, tenureMonths, amount, note, extraFields, scheduleId }) {
+      const count = Math.max(1, Math.min(480, parseInt(tenureMonths, 10) || 1));
+      const records = [];
+      for (let i = 0; i < count; i++) {
+        const mKey = addMonthsKey(startMonth, i);
+        records.push({
+          id: `${baseId}-${i + 1}`,
+          scheduleId,
+          installmentIndex: i + 1,
+          tenureMonths: count,
+          startMonth,
+          month: mKey,
+          date: `${mKey}-01`,
+          amount,
+          note: count > 1 ? `${note} (${i + 1}/${count})` : note,
+          ...extraFields
+        });
+      }
+      return records;
+    }
+
+    function createSampleVaultForMonth(monthKey) {
+      const m = monthKey || currentMonthKey();
+      return {
+        expenses: [
+          { id: `sample-exp-1-${m}`, month: m, date: `${m}-03`, categoryId: "work-meal", paymentMethod: "TnG E-Wallet", amount: 18.5, note: "KLCC Kopitiam Lunch" },
+          { id: `sample-exp-2-${m}`, month: m, date: `${m}-06`, categoryId: "groceries", paymentMethod: "Credit Card", issuanceBank: "Maybank", amount: 245.8, note: "Jaya Grocer Weekly Stock" },
+          { id: `sample-exp-3-${m}`, month: m, date: `${m}-09`, categoryId: "transport", paymentMethod: "DuitNow QR", issuanceBank: "CIMB", amount: 112.0, note: "NKVE Toll & Parking" },
+          { id: `sample-exp-4-${m}`, month: m, date: `${m}-12`, categoryId: "dining", paymentMethod: "DuitNow QR", issuanceBank: "Maybank", amount: 164.4, note: "Pavilion Ramen Dinner" },
+          { id: `sample-exp-5-${m}`, month: m, date: `${m}-15`, categoryId: "utilities", paymentMethod: "Credit Card", issuanceBank: "Public Bank", amount: 218.0, note: "TNB Electricity Bill" },
+          { id: `sample-exp-6-${m}`, month: m, date: `${m}-18`, categoryId: "shopping", paymentMethod: "SPayLater", amount: 199.0, note: "Home Organizer & Cables" },
+          { id: `sample-exp-7-${m}`, month: m, date: `${m}-21`, categoryId: "health", paymentMethod: "GrabPay", amount: 95.0, note: "Pharmacy & Vitamins" },
+          { id: `sample-exp-8-${m}`, month: m, date: `${m}-24`, categoryId: "cc-installment", paymentMethod: "Credit Card", issuanceBank: "Maybank", amount: 350.0, note: "0% EPP Laptop Installment" }
+        ],
+        incomes: [
+          { id: `sample-inc-1-${m}`, month: m, date: `${m}-01`, source: "Salary", paymentMethod: "Cash", amount: 8800.0, note: "Monthly Net Salary" },
+          { id: `sample-inc-2-${m}`, month: m, date: `${m}-16`, source: "Dividends", paymentMethod: "Cash", amount: 640.0, note: "REIT Quarterly Distribution" }
+        ],
+        propertyRentals: [
+          { id: `sample-ren-1-${m}`, month: m, date: `${m}-02`, property: "Bangsar Condo #12-04", paymentMethod: "Cash", amount: 3200.0, note: "Tenant Rental" },
+          { id: `sample-ren-2-${m}`, month: m, date: `${m}-05`, property: "Cyberjaya Studio #08-11", paymentMethod: "Cash", amount: 1750.0, note: "Tenant Rental" }
+        ],
+        propertyCharges: [
+          { id: `sample-chg-1-${m}`, month: m, date: `${m}-04`, property: "Bangsar Condo #12-04", chargeType: "Home Loan", paymentMethod: "Credit Card", issuanceBank: "Public Bank", amount: 1850.0, note: "Monthly Mortgage" },
+          { id: `sample-chg-2-${m}`, month: m, date: `${m}-07`, property: "Bangsar Condo #12-04", chargeType: "Maintenance / Sinking Fund", paymentMethod: "DuitNow QR", issuanceBank: "Maybank", amount: 420.0, note: "JMB Management Fee" },
+          { id: `sample-chg-3-${m}`, month: m, date: `${m}-10`, property: "Cyberjaya Studio #08-11", chargeType: "Home Loan", paymentMethod: "Cash", amount: 980.0, note: "Monthly Financing" },
+          { id: `sample-chg-4-${m}`, month: m, date: `${m}-14`, property: "Cyberjaya Studio #08-11", chargeType: "Repair & Renovation", paymentMethod: "Credit Card", issuanceBank: "RHB", amount: 310.0, note: "Aircon Servicing & Valve" }
+        ]
+      };
+    }
+
+    function readStorage(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    function writeStorage(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {}
+    }
+
+    function formatRM(num) {
+      return `RM ${(Number(num) || 0).toLocaleString("en-MY", {
+        minimumFractionDigits: 2,
+        maximumFractionDigits: 2
+      })}`;
+    }
+
+    function evaluateAmountExpr(rawExpr) {
+      const cleaned = String(rawExpr || "")
+        .replace(/RM|MYR/gi, "")
+        .replace(/,/g, "")
+        .replace(/×/g, "*")
+        .replace(/÷/g, "/")
+        .replace(/−/g, "-")
+        .trim();
+      if (!cleaned) return { ok: false, value: NaN, expr: "" };
+      if (!/^[0-9+\-*/().\s]+$/.test(cleaned)) return { ok: false, value: NaN, expr: cleaned };
+      const normalized = cleaned.replace(/[+\-*/.]+$/, "").trim();
+      if (!normalized) return { ok: false, value: NaN, expr: cleaned };
+      try {
+        const fn = new Function(`"use strict"; return (${normalized});`);
+        const val = fn();
+        if (typeof val !== "number" || !Number.isFinite(val)) return { ok: false, value: NaN, expr: normalized };
+        return { ok: true, value: Math.round(val * 100) / 100, expr: normalized };
+      } catch {
+        return { ok: false, value: NaN, expr: normalized };
+      }
+    }
+
+    function polarToCartesian(cx, cy, r, angleInDegrees) {
+      const rad = ((angleInDegrees - 90) * Math.PI) / 180.0;
+      return { x: cx + r * Math.cos(rad), y: cy + r * Math.sin(rad) };
+    }
+
+    function describeArc(cx, cy, r, startAngle, endAngle) {
+      const start = polarToCartesian(cx, cy, r, endAngle);
+      const end = polarToCartesian(cx, cy, r, startAngle);
+      const largeArcFlag = endAngle - startAngle <= 180 ? "0" : "1";
+      return ["M", cx, cy, "L", start.x, start.y, "A", r, r, 0, largeArcFlag, 0, end.x, end.y, "Z"].join(" ");
+    }
+
+    function parseReceiptText(rawText) {
+      const lines = String(rawText || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const amountRegex = /(?:RM|MYR)?\s*([0-9]{1,3}(?:,[0-9]{3})*\.[0-9]{2}|[0-9]+\.[0-9]{2})/gi;
+      const totalKeywords = /(?:grand\s*total|total\s*\(myr\)|total\s*due|amount\s*due|nett\s*total|balance\s*due|^total\b)/i;
+      const excludeKeywords = /(?:subtotal|sub-total|sst|gst|tax|service\s*charge|rounding|change|cash\s*tendered|tendered|visa|master)/i;
+      let detectedAmount = "";
+      const candidateTotals = [];
+      const allAmounts = [];
+      for (const line of lines) {
+        for (const m of line.matchAll(amountRegex)) {
+          const val = parseFloat(m[1].replace(/,/g, ""));
+          if (!Number.isNaN(val) && val > 0 && val < 1000000) {
+            allAmounts.push(val);
+            if (totalKeywords.test(line) && !excludeKeywords.test(line)) candidateTotals.push(val);
+          }
+        }
+      }
+      if (candidateTotals.length > 0) detectedAmount = Math.max(...candidateTotals).toFixed(2);
+      else if (allAmounts.length > 0) detectedAmount = Math.max(...allAmounts).toFixed(2);
+
+      const merchantLine =
+        lines.find(
+          (l) =>
+            l.length >= 3 &&
+            !/^(reg\s*no|roc|ssm|sst\s*no|tin|invoice|inv|receipt|date|time|table|pax|qty|item|order|tel|fax|cashier|terminal|merchant\s*id)/i.test(l) &&
+            !/^[0-9\s\-/()+.:]+$/.test(l)
+        ) || "";
+      return { amount: detectedAmount, note: merchantLine.replace(/^[\W_]+|[\W_]+$/g, "").slice(0, 48) };
+    }
+
+    function parseReceiptMetadata(rawText, availableCategories = []) {
+      const text = String(rawText || "");
+      const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+      const joined = lines.join(" ").toLowerCase();
+
+      let detectedDate = "";
+      const isoMatch = text.match(/\b(20\d{2})[-/](0[1-9]|1[0-2])[-/](0[1-9]|[12]\d|3[01])\b/);
+      if (isoMatch) {
+        detectedDate = `${isoMatch[1]}-${isoMatch[2]}-${isoMatch[3]}`;
+      } else {
+        const dmyMatch = text.match(/\b(0[1-9]|[12]\d|3[01])[/-](0[1-9]|1[0-2])[/-](20\d{2}|\d{2})\b/);
+        if (dmyMatch) {
+          const yr = dmyMatch[3].length === 2 ? `20${dmyMatch[3]}` : dmyMatch[3];
+          detectedDate = `${yr}-${dmyMatch[2]}-${dmyMatch[1]}`;
+        }
+      }
+
+      let paymentMethod = "";
+      if (/\b(duitnow|duit\s*now|qr\s*pay|qr\s*receipt)\b/i.test(joined)) paymentMethod = "DuitNow QR";
+      else if (/\b(tng|touch\s*['`]?n\s*go|ewallet|e-wallet)\b/i.test(joined)) paymentMethod = "TnG E-Wallet";
+      else if (/\bgrabpay|grab\s*pay\b/i.test(joined)) paymentMethod = "GrabPay";
+      else if (/\bspaylater|shopee\s*paylater\b/i.test(joined)) paymentMethod = "SPayLater";
+      else if (/\b(visa|mastercard|master\s*card|amex|credit\s*card|debit\s*card)\b/i.test(joined)) paymentMethod = "Credit Card";
+      else if (/\bcash\s*tendered|\bcash\b/i.test(joined)) paymentMethod = "Cash";
+
+      const bankHints = [
+        ["Maybank", /\bmaybank\b/i], ["CIMB", /\bcimb\b/i], ["Public Bank", /\bpublic\s*bank\b/i],
+        ["RHB", /\brhb\b/i], ["Hong Leong", /\bhong\s*leong\b/i], ["UOB", /\buob\b/i],
+        ["OCBC", /\bocbc\b/i], ["HSBC", /\bhsbc\b/i], ["AmBank", /\bambank\b/i],
+        ["Alliance", /\balliance\b/i], ["Bank Islam", /\bbank\s*islam\b/i], ["Bank Muamalat", /\bmuamalat\b/i],
+        ["Bank Rakyat", /\bbank\s*rakyat\b/i], ["BSN", /\bbsn\b/i], ["Standard Chartered", /\bstandard\s*chartered\b/i],
+        ["Citibank", /\bcitibank\b/i], ["AEON Credit", /\baeon\s*credit\b/i]
+      ];
+      let issuanceBank = "";
+      for (const [label, rx] of bankHints) {
+        if (rx.test(joined)) {
+          issuanceBank = label;
+          if (!paymentMethod) paymentMethod = "Credit Card";
+          break;
+        }
+      }
+
+      let suggestedEntryType = "spend";
+      let suggestedIncomeSource = "";
+      let suggestedChargeType = "";
+      if (/\b(dividend|dividen|reit|distribution|payslip|salary|gaji)\b/i.test(joined)) {
+        suggestedEntryType = "income";
+        suggestedIncomeSource = /\b(dividend|dividen|reit|distribution)\b/i.test(joined) ? "Dividends" : "Salary";
+      } else if (/\b(tenancy|rental\s*receipt|sewa\s*rumah|tenant)\b/i.test(joined)) {
+        suggestedEntryType = "rental";
+      } else if (/\b(assessment|cukai\s*taksiran|quit\s*rent|cukai\s*tanah|maintenance\s*fee|sinking\s*fund|jmb|mc\s*fee|strata|mortgage|housing\s*loan)\b/i.test(joined)) {
+        suggestedEntryType = "charge";
+        if (/assessment|quit\s*rent|cukai/i.test(joined)) suggestedChargeType = "Assessment / Quit Rent";
+        else if (/maintenance|sinking|jmb|strata/i.test(joined)) suggestedChargeType = "Maintenance / Sinking Fund";
+        else if (/mortgage|housing\s*loan/i.test(joined)) suggestedChargeType = "Home Loan";
+        else suggestedChargeType = "Utility / Tax";
+      }
+
+      const rules = [
+        { id: "groceries", rx: /\b(grocer|mart|market|hypermarket|jaya|village|aeon|cold\s*storage|lotus|econsave|99\s*speed)\b/i },
+        { id: "work-meal", rx: /\b(kopitiam|lunch|breakfast|nasi|warung|cafeteria|bento|tea\s*live|zus|richiamo)\b/i },
+        { id: "dining", rx: /\b(restaurant|cafe|bistro|ramen|sushi|pizza|burger|steak|dim\s*sum|dining|seafood)\b/i },
+        { id: "transport", rx: /\b(petrol|shell|petronas|caltex|bhp|toll|plus|parking|grab|lrt|mrt|ktm)\b/i },
+        { id: "utilities", rx: /\b(tnb|tenaga|syabas|air\s*selangor|indah\s*water|unifi|maxis|celcom|digi|time)\b/i },
+        { id: "health", rx: /\b(pharmacy|clinic|hospital|dental|watsons|caring|guardian|medicine|optical)\b/i }
+      ];
+      let suggestedCategoryId = "";
+      for (const r of rules) {
+        if (r.rx.test(joined) && availableCategories.some((c) => c.id === r.id)) {
+          suggestedCategoryId = r.id;
+          break;
+        }
+      }
+
+      return { date: detectedDate, paymentMethod, issuanceBank, suggestedCategoryId, suggestedEntryType, suggestedIncomeSource, suggestedChargeType };
+    }
+
+    async function preprocessReceiptImage(file, onProgress, mode = "contrast") {
+      if (typeof document === "undefined" || typeof createImageBitmap !== "function") return file;
+      try {
+        if (onProgress) onProgress(mode === "threshold" ? "Retrying high-contrast OCR..." : "Enhancing receipt contrast...");
+        const bitmap = await createImageBitmap(file);
+        const maxDim = 1800;
+        const scale = Math.min(1, maxDim / Math.max(bitmap.width || 1, bitmap.height || 1));
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.round((bitmap.width || 1) * scale));
+        canvas.height = Math.max(1, Math.round((bitmap.height || 1) * scale));
+        const ctx = canvas.getContext("2d");
+        if (!ctx) return file;
+        ctx.filter = mode === "threshold" ? "grayscale(100%) contrast(215%) brightness(115%)" : "grayscale(100%) contrast(150%) brightness(106%)";
+        ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+        if (typeof bitmap.close === "function") bitmap.close();
+        const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png", 0.92));
+        return blob || file;
+      } catch {
+        return file;
+      }
+    }
+
+    async function extractTextFromReceiptFile(file, onProgress) {
+      const mime = String(file?.type || "").toLowerCase();
+      const name = String(file?.name || "").toLowerCase();
+      if (mime.startsWith("text/") || /\.(txt|csv|tsv|md|log|html|htm)$/i.test(name)) {
+        if (onProgress) onProgress("Reading receipt text file...");
+        return { text: await file.text() };
+      }
+      if (mime === "application/pdf" || name.endsWith(".pdf")) {
+        if (onProgress) onProgress("Reading PDF receipt...");
+        const pdfjsLib = window.pdfjsLib || (await import("https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.6.82/pdf.min.mjs"));
+        if (pdfjsLib?.GlobalWorkerOptions && !pdfjsLib.GlobalWorkerOptions.workerSrc) {
+          pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.6.82/pdf.worker.min.mjs";
+        }
+        const doc = await pdfjsLib.getDocument({ data: await file.arrayBuffer() }).promise;
+        const chunks = [];
+        for (let p = 1; p <= Math.min(doc.numPages || 1, 5); p++) {
+          const page = await doc.getPage(p);
+          const content = await page.getTextContent();
+          const t = (content.items || []).map((it) => it.str || "").join(" ").trim();
+          if (t) chunks.push(t);
+        }
+        return { text: chunks.join("\n") };
+      }
+      if (!window.Tesseract?.recognize) throw new Error("OCR library unavailable");
+      const firstInput = await preprocessReceiptImage(file, onProgress, "contrast");
+      const firstRes = await window.Tesseract.recognize(firstInput, "eng");
+      const firstText = firstRes?.data?.text || "";
+      if (parseReceiptText(firstText).amount) return { text: firstText };
+      const retryInput = await preprocessReceiptImage(file, onProgress, "threshold");
+      const retryRes = await window.Tesseract.recognize(retryInput, "eng");
+      const retryText = retryRes?.data?.text || "";
+      return { text: retryText.length > firstText.length ? retryText : firstText };
+    }
+
+    function PieChart({ slices, selectedKey, onSelect }) {
+      const safeSlices = Array.isArray(slices) ? slices : [];
+      const total = safeSlices.reduce((sum, s) => sum + (Number(s.value) || 0), 0);
+      if (!total || safeSlices.length === 0) {
+        return (
+          <div className="flex flex-col items-center justify-center py-10 text-slate-400 text-sm border border-dashed border-slate-200 rounded-2xl">
+            No data for this view yet.
+          </div>
+        );
+      }
+      let currentAngle = 0;
+      const segments = safeSlices
+        .filter((s) => Number(s.value) > 0)
+        .map((s) => {
+          const sliceAngle = (Number(s.value) / total) * 360;
+          const startAngle = currentAngle;
+          const endAngle = currentAngle + sliceAngle;
+          currentAngle = endAngle;
+          return { ...s, startAngle, endAngle, pct: (Number(s.value) / total) * 100 };
+        });
+
+      return (
+        <div className="flex flex-col md:flex-row items-center gap-6">
+          <svg viewBox="0 0 220 220" className="w-52 h-52 shrink-0">
+            {segments.length === 1 ? (
+              <circle cx="110" cy="110" r="96" fill={segments[0].color} className="cursor-pointer" onClick={() => onSelect(segments[0].key)} />
+            ) : (
+              segments.map((seg) => {
+                const isSelected = selectedKey === seg.key;
+                const d = describeArc(110, 110, isSelected ? 102 : 94, seg.startAngle, seg.endAngle);
+                return (
+                  <path key={seg.key} d={d} fill={seg.color} stroke="#ffffff" strokeWidth="2" className="cursor-pointer transition-all hover:opacity-90" onClick={() => onSelect(seg.key)} />
+                );
+              })
+            )}
+            <circle cx="110" cy="110" r="46" fill="#ffffff" />
+            <text x="110" y="106" textAnchor="middle" className="fill-slate-500 text-[10px] font-semibold">TOTAL</text>
+            <text x="110" y="122" textAnchor="middle" className="fill-slate-900 text-[11px] font-extrabold">
+              {total >= 1000 ? `${(total / 1000).toFixed(1)}k` : total.toFixed(0)}
+            </text>
+          </svg>
+          <div className="flex-1 w-full space-y-2">
+            {segments.map((seg) => {
+              const active = selectedKey === seg.key;
+              return (
+                <button
+                  key={seg.key}
+                  type="button"
+                  onClick={() => onSelect(seg.key)}
+                  className={`w-full flex items-center justify-between px-3 py-2 rounded-xl border text-left transition ${
+                    active ? "bg-slate-900 text-white border-slate-900" : "bg-slate-50 hover:bg-slate-100 text-slate-800 border-slate-200"
+                  }`}
+                >
+                  <span className="flex items-center gap-2 text-sm font-semibold">
+                    <span className="w-3.5 h-3.5 rounded-full inline-block shrink-0" style={{ backgroundColor: seg.color }} />
+                    {seg.label}
+                  </span>
+                  <span className="text-xs font-bold">{formatRM(seg.value)} ({seg.pct.toFixed(1)}%)</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      );
+    }
+
+    function renderGoldHouseVaultLogo(sizeClass = "w-14 h-14") {
+      return (
+        <svg viewBox="0 0 128 128" className={sizeClass} aria-label="Gold House Bank Vault Logo">
+          <defs>
+            <linearGradient id="vault-gold-grad" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stopColor="#fde68a" />
+              <stop offset="50%" stopColor="#d97706" />
+              <stop offset="100%" stopColor="#fbbf24" />
+            </linearGradient>
+            <radialGradient id="vault-door-face" cx="45%" cy="40%" r="60%">
+              <stop offset="0%" stopColor="#1e293b" />
+              <stop offset="100%" stopColor="#062e23" />
+            </radialGradient>
+          </defs>
+          <path d="M64 14L14 58v8h15v46h70V66h15v-8L64 14z" fill="url(#vault-gold-grad)" stroke="#b45309" strokeWidth="4" strokeLinejoin="round" />
+          <rect x="35" y="52" width="58" height="47" rx="7" fill="url(#vault-door-face)" stroke="#fefce8" strokeWidth="3" />
+          <circle cx="64" cy="75.5" r="14.5" fill="none" stroke="url(#vault-gold-grad)" strokeWidth="3.2" />
+          <circle cx="64" cy="75.5" r="5" fill="#fbbf24" />
+        </svg>
+      );
+    }
+
+    function App() {
+      const [selectedMonth, setSelectedMonth] = useState(currentMonthKey());
+      const [userName] = useState(() => readStorage(USERNAME_KEY, ""));
+      const [workspaceLabel, setWorkspaceLabel] = useState(() => readStorage(WORKSPACE_LABEL_KEY, ""));
+      const [showLanding, setShowLanding] = useState(() => !(String(readStorage(WORKSPACE_LABEL_KEY, "") || "").trim().length > 0));
+      const [landingNameInput, setLandingNameInput] = useState(() => readStorage(WORKSPACE_LABEL_KEY, ""));
+
+      const [activeTab, setActiveTab] = useState("overview");
+      const [entryType, setEntryType] = useState("spend");
+      const [entryFormOpen, setEntryFormOpen] = useState(false);
+
+      const [categories, setCategories] = useState(() => {
+        const saved = readStorage(CATEGORIES_KEY, null);
+        return Array.isArray(saved) && saved.length > 0 ? saved : DEFAULT_CATEGORIES;
+      });
+      const [chargeType, setChargeType] = useState(PROPERTY_CHARGE_TYPES[0]);
+      const [tenureMonths, setTenureMonths] = useState("1");
+      const [recurringMode, setRecurringMode] = useState("single");
+
+      const [vault, setVault] = useState(() => {
+        const saved = readStorage(STORAGE_KEY, { expenses: [], incomes: [], propertyRentals: [], propertyCharges: [] });
+        return {
+          expenses: Array.isArray(saved.expenses) ? saved.expenses : [],
+          incomes: Array.isArray(saved.incomes) ? saved.incomes : [],
+          propertyRentals: Array.isArray(saved.propertyRentals) ? saved.propertyRentals : [],
+          propertyCharges: Array.isArray(saved.propertyCharges) ? saved.propertyCharges : []
+        };
+      });
+
+      const [amount, setAmount] = useState("");
+      const [entryDate, setEntryDate] = useState(() => todayDateKey());
+
+      const [paymentMethods, setPaymentMethods] = useState(() => {
+        const saved = readStorage(PAYMENT_METHODS_KEY, null);
+        return Array.isArray(saved) && saved.length > 0 ? Array.from(new Set([...DEFAULT_PAYMENT_METHODS, ...saved])) : DEFAULT_PAYMENT_METHODS;
+      });
+      const [paymentMethod, setPaymentMethod] = useState(() => DEFAULT_PAYMENT_METHODS[0]);
+
+      const [issuanceBanks, setIssuanceBanks] = useState(() => {
+        const saved = readStorage(ISSUANCE_BANKS_KEY, null);
+        return Array.isArray(saved) && saved.length > 0 ? Array.from(new Set([...DEFAULT_ISSUANCE_BANKS, ...saved])) : DEFAULT_ISSUANCE_BANKS;
+      });
+      const [issuanceBank, setIssuanceBank] = useState(() => DEFAULT_ISSUANCE_BANKS[0]);
+      const [customBankName, setCustomBankName] = useState("");
+
+      const [categoryId, setCategoryId] = useState(DEFAULT_CATEGORIES[0].id);
+      const [incomeSource, setIncomeSource] = useState(INCOME_SOURCES[0]);
+      const [propertyName, setPropertyName] = useState("");
+      const [note, setNote] = useState("");
+
+      const [ocrBusy, setOcrBusy] = useState(false);
+      const [ocrStatus, setOcrStatus] = useState("");
+      const [ocrRawText, setOcrRawText] = useState("");
+      const [showOcrRawText, setShowOcrRawText] = useState(false);
+
+      const [overviewLevel, setOverviewLevel] = useState("root");
+      const [selectedSlice, setSelectedSlice] = useState(null);
+      const [selectedCategory, setSelectedCategory] = useState(null);
+      const [selectedPaymentMethod, setSelectedPaymentMethod] = useState(null);
+      const [selectedIssuanceBank, setSelectedIssuanceBank] = useState(null);
+      const [selectedCreditCardBank, setSelectedCreditCardBank] = useState(null);
+      const [selectedDuitNowBank, setSelectedDuitNowBank] = useState(null);
+      const [propSlice, setPropSlice] = useState(null);
+      const [selectedPropertyName, setSelectedPropertyName] = useState(null);
+      const [selectedChargeCategory, setSelectedChargeCategory] = useState(null);
+      const [selectedChargePaymentMethod, setSelectedChargePaymentMethod] = useState(null);
+      const [yearlySlice, setYearlySlice] = useState(null);
+      const [selectedYearlyMonth, setSelectedYearlyMonth] = useState(null);
+      const [chartPopup, setChartPopup] = useState(null);
+
+      const [editingTx, setEditingTx] = useState(null);
+
+      // Spending Category & Payment Method management state
+      const [showCategoryManager, setShowCategoryManager] = useState(false);
+      const [newCatName, setNewCatName] = useState("");
+      const [newCatEmoji, setNewCatEmoji] = useState("🏷️");
+      const [newCatColor, setNewCatColor] = useState("#0ea5e9");
+      const [editingCatId, setEditingCatId] = useState(null);
+      const [editingCatName, setEditingCatName] = useState("");
+      const [editingCatEmoji, setEditingCatEmoji] = useState("🏷️");
+      const [editingCatColor, setEditingCatColor] = useState("#0ea5e9");
+
+      const [showPaymentManager, setShowPaymentManager] = useState(false);
+      const [newPaymentMethodName, setNewPaymentMethodName] = useState("");
+      const [editingPaymentIndex, setEditingPaymentIndex] = useState(null);
+      const [editingPaymentValue, setEditingPaymentValue] = useState("");
+      const [showRecurringManager, setShowRecurringManager] = useState(false);
+      const [recurringFilter, setRecurringFilter] = useState("all");
+      const [editingScheduleRow, setEditingScheduleRow] = useState(null);
+      const [editingScheduleAmount, setEditingScheduleAmount] = useState("");
+      const [editingBalanceRow, setEditingBalanceRow] = useState(null);
+      const [editingBalanceMonths, setEditingBalanceMonths] = useState("");
+
+      const [budgets, setBudgets] = useState(() => {
+        const saved = readStorage(BUDGETS_KEY, { total: 0, categories: {} });
+        return {
+          total: Number(saved?.total) || 0,
+          categories: saved?.categories && typeof saved.categories === "object" ? saved.categories : {}
+        };
+      });
+      const [budgetTotalInput, setBudgetTotalInput] = useState(() => String(readStorage(BUDGETS_KEY, { total: 0 })?.total || ""));
+      const [budgetCatId, setBudgetCatId] = useState(() => DEFAULT_CATEGORIES[0].id);
+      const [budgetCatAmount, setBudgetCatAmount] = useState("");
+      const [showBudgetTracker, setShowBudgetTracker] = useState(true);
+
+      const [lastBackupAt, setLastBackupAt] = useState(() => readStorage(LAST_BACKUP_KEY, ""));
+      const [driveClientId, setDriveClientId] = useState(() => readStorage(DRIVE_CLIENT_ID_KEY, ""));
+      const [driveAccessToken, setDriveAccessToken] = useState("");
+      const [driveFolderId, setDriveFolderId] = useState(() => readStorage(DRIVE_FOLDER_ID_KEY, ""));
+      const [driveLatestFileId, setDriveLatestFileId] = useState(() => readStorage(DRIVE_LATEST_FILE_ID_KEY, ""));
+      const [autoCreateDriveFolder, setAutoCreateDriveFolder] = useState(() => readStorage(DRIVE_AUTO_CREATE_FOLDER_KEY, true) !== false);
+      const [dailyAutoSync, setDailyAutoSync] = useState(() => readStorage(DRIVE_DAILY_SYNC_KEY, false) === true);
+      const [lastDriveSyncDate, setLastDriveSyncDate] = useState(() => readStorage(DRIVE_LAST_SYNC_DATE_KEY, ""));
+      const [driveSyncBusy, setDriveSyncBusy] = useState(false);
+      const [driveStatus, setDriveStatus] = useState("");
+      const [logoDataUrl, setLogoDataUrl] = useState(() => readStorage(LOGO_DATA_URL_KEY, ""));
+      const [logoImgFailed, setLogoImgFailed] = useState(false);
+      const [toast, setToast] = useState("");
+
+      const cameraInputRef = useRef(null);
+      const galleryInputRef = useRef(null);
+      const importInputRef = useRef(null);
+      const logoInputRef = useRef(null);
+      const toastTimerRef = useRef(null);
+
+      const notify = (msg) => {
+        setToast(msg);
+        if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+        toastTimerRef.current = setTimeout(() => setToast(""), 3200);
+      };
+
+      useEffect(() => { writeStorage(STORAGE_KEY, vault); }, [vault]);
+      useEffect(() => { writeStorage(CATEGORIES_KEY, categories); }, [categories]);
+      useEffect(() => { writeStorage(PAYMENT_METHODS_KEY, paymentMethods); }, [paymentMethods]);
+      useEffect(() => { writeStorage(ISSUANCE_BANKS_KEY, issuanceBanks); }, [issuanceBanks]);
+      useEffect(() => { writeStorage(WORKSPACE_LABEL_KEY, workspaceLabel); }, [workspaceLabel]);
+      useEffect(() => { writeStorage(LOGO_DATA_URL_KEY, logoDataUrl); }, [logoDataUrl]);
+      useEffect(() => { writeStorage(BUDGETS_KEY, budgets); }, [budgets]);
+      useEffect(() => { writeStorage(DRIVE_CLIENT_ID_KEY, driveClientId); }, [driveClientId]);
+      useEffect(() => { writeStorage(DRIVE_FOLDER_ID_KEY, driveFolderId); }, [driveFolderId]);
+      useEffect(() => { writeStorage(DRIVE_AUTO_CREATE_FOLDER_KEY, autoCreateDriveFolder); }, [autoCreateDriveFolder]);
+      useEffect(() => { writeStorage(DRIVE_DAILY_SYNC_KEY, dailyAutoSync); }, [dailyAutoSync]);
+
+      useEffect(() => {
+        if (!chartPopup && !entryFormOpen) return;
+        const onKey = (e) => {
+          if (e.key === "Escape") {
+            setChartPopup(null);
+            setEntryFormOpen(false);
+          }
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+      }, [chartPopup, entryFormOpen]);
+
+      const selectedYear = selectedMonth.slice(0, 4);
+
+      const monthExpenses = useMemo(() => vault.expenses.filter((e) => e.month === selectedMonth), [vault.expenses, selectedMonth]);
+      const monthIncomes = useMemo(() => vault.incomes.filter((i) => i.month === selectedMonth), [vault.incomes, selectedMonth]);
+      const monthRentals = useMemo(() => vault.propertyRentals.filter((r) => r.month === selectedMonth), [vault.propertyRentals, selectedMonth]);
+      const monthCharges = useMemo(() => vault.propertyCharges.filter((c) => c.month === selectedMonth), [vault.propertyCharges, selectedMonth]);
+
+      const totalRental = useMemo(() => monthRentals.reduce((s, r) => s + Number(r.amount || 0), 0), [monthRentals]);
+      const totalCharges = useMemo(() => monthCharges.reduce((s, c) => s + Number(c.amount || 0), 0), [monthCharges]);
+      const netPropertyIncome = totalRental - totalCharges;
+      const totalDirectIncome = useMemo(() => monthIncomes.reduce((s, i) => s + Number(i.amount || 0), 0), [monthIncomes]);
+      const totalIncome = totalDirectIncome + netPropertyIncome;
+      const totalSpending = useMemo(() => monthExpenses.reduce((s, e) => s + Number(e.amount || 0), 0), [monthExpenses]);
+
+      const yearlySummary = useMemo(() => {
+        const months = Array.from({ length: 12 }, (_, idx) => {
+          const mm = String(idx + 1).padStart(2, "0");
+          const key = `${selectedYear}-${mm}`;
+          const exp = vault.expenses.filter((e) => e.month === key).reduce((s, x) => s + Number(x.amount || 0), 0);
+          const inc = vault.incomes.filter((i) => i.month === key).reduce((s, x) => s + Number(x.amount || 0), 0);
+          const ren = vault.propertyRentals.filter((r) => r.month === key).reduce((s, x) => s + Number(x.amount || 0), 0);
+          const chg = vault.propertyCharges.filter((c) => c.month === key).reduce((s, x) => s + Number(x.amount || 0), 0);
+          const totalInc = inc + (ren - chg);
+          return { key, label: mm, income: totalInc, spending: exp, net: totalInc - exp };
+        });
+        const totalIncomeYear = months.reduce((s, m) => s + m.income, 0);
+        const totalSpendingYear = months.reduce((s, m) => s + m.spending, 0);
+        return { months, totalIncomeYear, totalSpendingYear, netYear: totalIncomeYear - totalSpendingYear };
+      }, [vault, selectedYear]);
+
+      const categoryMap = useMemo(() => {
+        const map = {};
+        categories.forEach((c) => { map[c.id] = c; });
+        return map;
+      }, [categories]);
+
+      const categoryTotals = useMemo(() => {
+        const map = {};
+        monthExpenses.forEach((e) => {
+          const cid = e.categoryId || categories[0]?.id || "work-meal";
+          map[cid] = (map[cid] || 0) + Number(e.amount || 0);
+        });
+        return Object.entries(map)
+          .map(([cid, value]) => {
+            const cat = categoryMap[cid] || { id: cid, name: cid, emoji: "🧾", color: "#64748b" };
+            return { key: cid, label: `${cat.emoji} ${cat.name}`, value, color: cat.color };
+          })
+          .sort((a, b) => b.value - a.value);
+      }, [monthExpenses, categoryMap, categories]);
+
+      const paymentMethodTotals = useMemo(() => {
+        const map = {};
+        monthExpenses.forEach((e) => {
+          const pm = String(e.paymentMethod || DEFAULT_PAYMENT_METHODS[0]).trim() || DEFAULT_PAYMENT_METHODS[0];
+          map[pm] = (map[pm] || 0) + Number(e.amount || 0);
+        });
+        return Object.entries(map)
+          .map(([pm, value], idx) => ({ key: pm, label: pm, value, color: PALETTE[idx % PALETTE.length] }))
+          .sort((a, b) => b.value - a.value);
+      }, [monthExpenses]);
+
+      const creditCardBankTotals = useMemo(() => {
+        const map = {};
+        monthExpenses
+          .filter((e) => String(e.paymentMethod || "").toLowerCase() === "credit card")
+          .forEach((e) => {
+            const bank = String(e.issuanceBank || "Unspecified Bank").trim() || "Unspecified Bank";
+            map[bank] = (map[bank] || 0) + Number(e.amount || 0);
+          });
+        return Object.entries(map)
+          .map(([bank, value], idx) => ({ key: bank, label: bank, value, color: PALETTE[(idx + 2) % PALETTE.length] }))
+          .sort((a, b) => b.value - a.value);
+      }, [monthExpenses]);
+
+      const duitNowBankTotals = useMemo(() => {
+        const map = {};
+        monthExpenses
+          .filter((e) => String(e.paymentMethod || "").toLowerCase() === "duitnow qr")
+          .forEach((e) => {
+            const bank = String(e.issuanceBank || "Unspecified Bank").trim() || "Unspecified Bank";
+            map[bank] = (map[bank] || 0) + Number(e.amount || 0);
+          });
+        return Object.entries(map)
+          .map(([bank, value], idx) => ({ key: bank, label: bank, value, color: PALETTE[(idx + 1) % PALETTE.length] }))
+          .sort((a, b) => b.value - a.value);
+      }, [monthExpenses]);
+
+      // Budget tracker spend excludes credit card payments (cc-installment), home loan charges, and rent (housing)
+      const budgetExcludedExpenseIds = useMemo(() => {
+        const excluded = new Set();
+        monthExpenses.forEach((e) => {
+          const cid = String(e.categoryId || "").toLowerCase();
+          const noteLower = String(e.note || "").toLowerCase();
+          const isCcPayment = cid === "cc-installment" || /\b(credit\s*card\s*(payment|bill|settlement)|cc\s*payment|epp)\b/i.test(noteLower);
+          const isRent = cid === "housing" || /\b(rent|rental|sewa)\b/i.test(noteLower);
+          const isHomeLoan = /\b(home\s*loan|mortgage)\b/i.test(noteLower);
+          if (isCcPayment || isRent || isHomeLoan) {
+            excluded.add(e.id);
+          }
+        });
+        return excluded;
+      }, [monthExpenses]);
+
+      const budgetExcludedPropertyChargesTotal = useMemo(
+        () =>
+          monthCharges
+            .filter((c) => String(c.chargeType || "").toLowerCase() === "home loan")
+            .reduce((s, c) => s + Number(c.amount || 0), 0),
+        [monthCharges]
+      );
+
+      // Review calculations for Housing & Rent + Credit Card Installments (monthly)
+      const housingAndRentTotal = useMemo(() => {
+        const rentIncome = monthRentals.reduce((s, r) => s + Number(r.amount || 0), 0);
+        const housingSpend = monthExpenses
+          .filter((e) => String(e.categoryId || "").toLowerCase() === "housing" || /\b(rent|rental|sewa)\b/i.test(String(e.note || "")))
+          .reduce((s, e) => s + Number(e.amount || 0), 0);
+        const propertyHousingCharges = monthCharges
+          .filter((c) => {
+            const ct = String(c.chargeType || "").toLowerCase();
+            return ct === "home loan" || ct.includes("rent") || ct.includes("maintenance");
+          })
+          .reduce((s, c) => s + Number(c.amount || 0), 0);
+        return {
+          rentIncome,
+          housingSpend,
+          propertyHousingCharges,
+          netHousingOutflow: housingSpend + propertyHousingCharges - rentIncome
+        };
+      }, [monthRentals, monthExpenses, monthCharges]);
+
+      const creditCardInstallmentTotal = useMemo(
+        () =>
+          monthExpenses
+            .filter((e) => String(e.categoryId || "").toLowerCase() === "cc-installment" || /\b(epp|installment)\b/i.test(String(e.note || "")))
+            .reduce((s, e) => s + Number(e.amount || 0), 0),
+        [monthExpenses]
+      );
+
+      // Total excluded from budget: Housing & Rent (spend + property housing charges) plus CC Installments
+      const budgetExcludedHousingAndCcTotal = useMemo(
+        () =>
+          housingAndRentTotal.housingSpend +
+          housingAndRentTotal.propertyHousingCharges +
+          creditCardInstallmentTotal,
+        [housingAndRentTotal, creditCardInstallmentTotal]
+      );
+
+      const categoryBudgetEntries = useMemo(
+        () =>
+          Object.entries(budgets?.categories || {}).filter(
+            ([, v]) => (Number(v) || 0) > 0
+          ),
+        [budgets]
+      );
+
+      const effectiveTotalBudget = useMemo(
+        () =>
+          categoryBudgetEntries
+            .filter(([cid]) => cid !== "cc-installment" && cid !== "housing")
+            .reduce((sum, [, v]) => sum + (Number(v) || 0), 0),
+        [categoryBudgetEntries]
+      );
+
+      const budgetTrackedCategorySpend = useMemo(
+        () =>
+          categoryBudgetEntries
+            .filter(([cid]) => cid !== "cc-installment" && cid !== "housing")
+            .reduce((sum, [cid]) => {
+              const spent = monthExpenses
+                .filter((e) => e.categoryId === cid && !budgetExcludedExpenseIds.has(e.id))
+                .reduce((s, e) => s + Number(e.amount || 0), 0);
+              return sum + spent;
+            }, 0),
+        [categoryBudgetEntries, monthExpenses, budgetExcludedExpenseIds]
+      );
+
+      // Total of Budget + Housing & Rent + CC Installments
+      const budgetPlusHousingAndCcTotal = useMemo(
+        () => effectiveTotalBudget + budgetExcludedHousingAndCcTotal,
+        [effectiveTotalBudget, budgetExcludedHousingAndCcTotal]
+      );
+
+      const recurringItems = useMemo(() => {
+        const expItems = vault.expenses
+          .filter((e) => e.scheduleId || e.isRecurringPlan || e.categoryId === "cc-installment" || /\b(epp|installment|recurring)\b/i.test(String(e.note || "")))
+          .map((e) => ({
+            ...e,
+            _kind: "expense",
+            _typeLabel: e.categoryId === "cc-installment" ? "CC Installment" : "Recurring Spend"
+          }));
+        const chgItems = vault.propertyCharges
+          .filter((c) => c.scheduleId || c.isRecurringPlan || String(c.chargeType || "").toLowerCase() === "home loan")
+          .map((c) => ({
+            ...c,
+            _kind: "charge",
+            _typeLabel: c.chargeType || "Property Charge"
+          }));
+        return [...expItems, ...chgItems].sort((a, b) => String(a.month || "").localeCompare(String(b.month || "")));
+      }, [vault.expenses, vault.propertyCharges]);
+
+      const filteredRecurringItems = useMemo(() => {
+        if (recurringFilter === "month") return recurringItems.filter((x) => x.month === selectedMonth);
+        if (recurringFilter === "cc") return recurringItems.filter((x) => x._kind === "expense" && (x.categoryId === "cc-installment" || /\b(epp|installment)\b/i.test(String(x.note || ""))));
+        if (recurringFilter === "loan") return recurringItems.filter((x) => x._kind === "charge" && String(x.chargeType || "").toLowerCase() === "home loan");
+        return recurringItems;
+      }, [recurringItems, recurringFilter, selectedMonth]);
+
+      const handleUpdateRemainingScheduleAmount = (item, rawAmount) => {
+        const evalRes = evaluateAmountExpr(rawAmount);
+        const num = evalRes.ok ? evalRes.value : parseFloat(rawAmount);
+        if (!num || num <= 0) return notify("Enter a valid amount greater than 0.");
+        if (!item?.scheduleId) return;
+        const fromMonth = item.month || selectedMonth;
+        setVault((prev) => {
+          const updateArr = (arr) =>
+            arr.map((row) =>
+              row.scheduleId === item.scheduleId && String(row.month || "") >= fromMonth
+                ? { ...row, amount: num }
+                : row
+            );
+          return {
+            ...prev,
+            expenses: item._kind === "expense" ? updateArr(prev.expenses) : prev.expenses,
+            propertyCharges: item._kind === "charge" ? updateArr(prev.propertyCharges) : prev.propertyCharges
+          };
+        });
+        setEditingScheduleRow(null);
+        setEditingScheduleAmount("");
+        notify(`Updated ${item.scheduleId} from ${fromMonth} to ${formatRM(num)}`);
+      };
+
+      const handleAmendBalanceMonths = (item, rawBalanceMonths) => {
+        const balanceCount = Math.max(0, Math.min(480, parseInt(rawBalanceMonths, 10)));
+        if (Number.isNaN(balanceCount)) return notify("Enter a valid number of balance months.");
+        if (!item?.scheduleId) return;
+
+        const anchorMonth = item.month || selectedMonth;
+        const keyName = item._kind === "expense" ? "expenses" : "propertyCharges";
+
+        setVault((prev) => {
+          const sourceArr = prev[keyName] || [];
+          const scheduleRows = sourceArr
+            .filter((r) => r.scheduleId === item.scheduleId)
+            .sort((a, b) => String(a.month || "").localeCompare(String(b.month || "")));
+          if (scheduleRows.length === 0) return prev;
+
+          const pastRows = scheduleRows.filter((r) => String(r.month || "") < anchorMonth);
+          const template = item || scheduleRows[0];
+          const baseNote = String(template.note || "").replace(/\s*\(\d+\/\d+\)\s*$/, "").trim() || item._typeLabel || "Recurring";
+          const newTenure = pastRows.length + balanceCount;
+
+          const rebuiltFuture = [];
+          for (let i = 0; i < balanceCount; i++) {
+            const mKey = addMonthsKey(anchorMonth, i);
+            const existing = scheduleRows.find((r) => r.month === mKey);
+            rebuiltFuture.push({
+              ...(existing || template),
+              id: existing?.id || `${item.scheduleId}-${pastRows.length + i + 1}-${Math.random().toString(36).slice(2, 5)}`,
+              scheduleId: item.scheduleId,
+              month: mKey,
+              date: existing?.date && existing.date.startsWith(mKey) ? existing.date : `${mKey}-01`,
+              amount: Number(existing?.amount ?? template.amount) || 0,
+              tenureMonths: Math.max(1, newTenure),
+              installmentIndex: pastRows.length + i + 1,
+              note: newTenure > 1 ? `${baseNote} (${pastRows.length + i + 1}/${newTenure})` : baseNote
+            });
+          }
+
+          const updatedPast = pastRows.map((r, idx) => ({
+            ...r,
+            tenureMonths: Math.max(1, newTenure),
+            installmentIndex: idx + 1,
+            note: newTenure > 1 ? `${baseNote} (${idx + 1}/${newTenure})` : baseNote
+          }));
+
+          const otherRows = sourceArr.filter((r) => r.scheduleId !== item.scheduleId);
+          return {
+            ...prev,
+            [keyName]: [...updatedPast, ...rebuiltFuture, ...otherRows]
+          };
+        });
+
+        setEditingBalanceRow(null);
+        setEditingBalanceMonths("");
+        notify(`Amended balance from ${anchorMonth} to ${balanceCount} month(s).`);
+      };
+
+      const groupedPropertyRentals = useMemo(() => {
+        const map = {};
+        monthRentals.forEach((r) => {
+          const prop = r.property || "Property A";
+          if (!map[prop]) map[prop] = { total: 0, items: [] };
+          map[prop].total += Number(r.amount || 0);
+          map[prop].items.push(r);
+        });
+        return Object.entries(map);
+      }, [monthRentals]);
+
+      const groupedPropertyCharges = useMemo(() => {
+        const map = {};
+        monthCharges.forEach((c) => {
+          const prop = c.property || "Property A";
+          if (!map[prop]) map[prop] = { total: 0, items: [] };
+          map[prop].total += Number(c.amount || 0);
+          map[prop].items.push(c);
+        });
+        return Object.entries(map);
+      }, [monthCharges]);
+
+      const propertySlices = useMemo(
+        () => [
+          { key: "rental", label: "Rental Income", value: totalRental, color: "#10b981" },
+          { key: "charges", label: "Property Charges", value: totalCharges, color: "#f97316" }
+        ],
+        [totalRental, totalCharges]
+      );
+
+      const propertyBreakdownSlices = useMemo(() => {
+        if (propSlice !== "rental" && propSlice !== "charges") return [];
+        const sourceEntries = propSlice === "rental" ? groupedPropertyRentals : groupedPropertyCharges;
+        const baseOffset = propSlice === "rental" ? 1 : 5;
+        return sourceEntries
+          .map(([keyLabel, info], idx) => ({ key: keyLabel, label: keyLabel, value: info.total, color: PALETTE[(idx + baseOffset) % PALETTE.length] }))
+          .sort((a, b) => b.value - a.value);
+      }, [propSlice, groupedPropertyRentals, groupedPropertyCharges]);
+
+      const chargeCategorySlices = useMemo(() => {
+        if (propSlice !== "charges" || !selectedPropertyName) return [];
+        const propEntry = groupedPropertyCharges.find(([prop]) => prop === selectedPropertyName);
+        if (!propEntry) return [];
+        const map = {};
+        propEntry[1].items.forEach((it) => {
+          const ct = String(it.chargeType || PROPERTY_CHARGE_TYPES[0]).trim() || PROPERTY_CHARGE_TYPES[0];
+          map[ct] = (map[ct] || 0) + Number(it.amount || 0);
+        });
+        return Object.entries(map)
+          .map(([ct, value], idx) => ({ key: ct, label: ct, value, color: PALETTE[(idx + 2) % PALETTE.length] }))
+          .sort((a, b) => b.value - a.value);
+      }, [propSlice, selectedPropertyName, groupedPropertyCharges]);
+
+      const chargePaymentMethodSlices = useMemo(() => {
+        if (propSlice !== "charges" || !selectedPropertyName || !selectedChargeCategory) return [];
+        const propEntry = groupedPropertyCharges.find(([prop]) => prop === selectedPropertyName);
+        if (!propEntry) return [];
+        const map = {};
+        propEntry[1].items
+          .filter((it) => (it.chargeType || PROPERTY_CHARGE_TYPES[0]) === selectedChargeCategory)
+          .forEach((it) => {
+            const pm = String(it.paymentMethod || DEFAULT_PAYMENT_METHODS[0]).trim() || DEFAULT_PAYMENT_METHODS[0];
+            map[pm] = (map[pm] || 0) + Number(it.amount || 0);
+          });
+        return Object.entries(map)
+          .map(([pm, value], idx) => ({ key: pm, label: pm, value, color: PALETTE[(idx + 3) % PALETTE.length] }))
+          .sort((a, b) => b.value - a.value);
+      }, [propSlice, selectedPropertyName, selectedChargeCategory, groupedPropertyCharges]);
+
+      const hasDemoData = useMemo(() => {
+        const isSample = (x) => String(x?.id || "").startsWith("sample-");
+        return (
+          vault.expenses.some(isSample) ||
+          vault.incomes.some(isSample) ||
+          vault.propertyRentals.some(isSample) ||
+          vault.propertyCharges.some(isSample)
+        );
+      }, [vault]);
+
+      const handleToggleDemoData = () => {
+        const isSample = (x) => String(x?.id || "").startsWith("sample-");
+        if (hasDemoData) {
+          setVault((prev) => ({
+            expenses: prev.expenses.filter((x) => !isSample(x)),
+            incomes: prev.incomes.filter((x) => !isSample(x)),
+            propertyRentals: prev.propertyRentals.filter((x) => !isSample(x)),
+            propertyCharges: prev.propertyCharges.filter((x) => !isSample(x))
+          }));
+          notify("Removed all demo sample data");
+          return;
+        }
+        const sample = createSampleVaultForMonth(selectedMonth);
+        setVault((prev) => ({
+          expenses: [...sample.expenses, ...prev.expenses.filter((x) => !isSample(x))],
+          incomes: [...sample.incomes, ...prev.incomes.filter((x) => !isSample(x))],
+          propertyRentals: [...sample.propertyRentals, ...prev.propertyRentals.filter((x) => !isSample(x))],
+          propertyCharges: [...sample.propertyCharges, ...prev.propertyCharges.filter((x) => !isSample(x))]
+        }));
+        setBudgets((prev) => ({
+          total: prev.total > 0 ? prev.total : 2200,
+          categories: { "work-meal": 350, groceries: 500, dining: 350, transport: 250, utilities: 300, ...(prev.categories || {}) }
+        }));
+        setBudgetTotalInput((prev) => (parseFloat(prev) > 0 ? prev : "2200"));
+        notify(`Added demo sample data for ${selectedMonth}`);
+      };
+
+      const handleLandingSubmit = (e) => {
+        e.preventDefault();
+        const trimmed = (landingNameInput || "").trim();
+        if (!trimmed) return;
+        setWorkspaceLabel(trimmed);
+        setShowLanding(false);
+        notify(`Welcome, ${trimmed}`);
+      };
+
+      const handleSaveCategoryBudget = (e) => {
+        e.preventDefault();
+        const val = parseFloat(budgetCatAmount);
+        if (!budgetCatId || Number.isNaN(val) || val < 0) return notify("Enter a valid category budget amount.");
+        setBudgets((prev) => {
+          const nextCats = { ...(prev.categories || {}) };
+          if (val === 0) delete nextCats[budgetCatId];
+          else nextCats[budgetCatId] = val;
+          const nextTotal = Object.entries(nextCats)
+            .filter(([cid]) => cid !== "cc-installment" && cid !== "housing")
+            .reduce((sum, [, v]) => sum + (Number(v) || 0), 0);
+          setBudgetTotalInput(String(nextTotal));
+          return { total: nextTotal, categories: nextCats };
+        });
+        setBudgetCatAmount("");
+        notify(val === 0 ? "Removed category budget." : "Saved category budget & recalculated total.");
+      };
+
+      const handleRemoveCategoryBudget = (cid) => {
+        setBudgets((prev) => {
+          const nextCats = { ...(prev.categories || {}) };
+          delete nextCats[cid];
+          const nextTotal = Object.entries(nextCats)
+            .filter(([k]) => k !== "cc-installment" && k !== "housing")
+            .reduce((sum, [, v]) => sum + (Number(v) || 0), 0);
+          setBudgetTotalInput(String(nextTotal));
+          return { total: nextTotal, categories: nextCats };
+        });
+        notify("Removed category budget & recalculated total.");
+      };
+
+      const resolveIssuanceBank = () => {
+        const pmLower = String(paymentMethod).toLowerCase();
+        if (pmLower !== "credit card" && pmLower !== "duitnow qr") return "";
+        if (issuanceBank === "__custom__") {
+          const trimmed = (customBankName || "").trim();
+          if (trimmed) {
+            setIssuanceBanks((prev) => (prev.some((b) => b.toLowerCase() === trimmed.toLowerCase()) ? prev : [...prev, trimmed]));
+            return trimmed;
+          }
+          return "Unspecified Bank";
+        }
+        return issuanceBank || "Unspecified Bank";
+      };
+
+      const handleSubmitEntry = (e) => {
+        e.preventDefault();
+        const evalRes = evaluateAmountExpr(amount);
+        const num = evalRes.ok ? evalRes.value : parseFloat(amount);
+        if (!num || num <= 0) return notify("Enter a valid amount greater than 0.");
+        const chosenDate = entryDate || todayDateKey();
+        const chosenMonth = chosenDate.slice(0, 7) || selectedMonth;
+        const bankLabel = resolveIssuanceBank();
+
+        const record = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+          month: chosenMonth,
+          date: chosenDate,
+          paymentMethod,
+          ...(bankLabel ? { issuanceBank: bankLabel } : {}),
+          amount: num,
+          note: note.trim()
+        };
+
+        const tenure = Math.max(1, Math.min(480, parseInt(tenureMonths, 10) || 1));
+        const isCcInstallment = entryType === "spend" && categoryId === "cc-installment";
+        const isHomeLoan = entryType === "charge" && chargeType === "Home Loan";
+        const createSchedule = recurringMode === "schedule" || ((isCcInstallment || isHomeLoan) && tenure > 1);
+        const scheduleId = createSchedule ? `sched-${Date.now()}-${Math.random().toString(36).slice(2, 5)}` : undefined;
+
+        if (entryType === "spend") {
+          const catObj = categoryMap[categoryId];
+          const finalNote = note.trim() || (catObj ? catObj.name : "Spend");
+          const rows = createSchedule
+            ? buildInstallmentRecords({ baseId: record.id, startMonth: chosenMonth, tenureMonths: tenure, amount: num, note: finalNote, extraFields: { categoryId, paymentMethod, ...(bankLabel ? { issuanceBank: bankLabel } : {}), isRecurringPlan: true }, scheduleId })
+            : [{ ...record, categoryId, note: finalNote }];
+          setVault((prev) => ({ ...prev, expenses: [...rows, ...prev.expenses] }));
+        } else if (entryType === "income") {
+          setVault((prev) => ({ ...prev, incomes: [{ ...record, source: incomeSource }, ...prev.incomes] }));
+        } else if (entryType === "rental") {
+          setVault((prev) => ({ ...prev, propertyRentals: [{ ...record, property: propertyName.trim() || "Property A" }, ...prev.propertyRentals] }));
+        } else if (entryType === "charge") {
+          const finalNote = note.trim() || chargeType;
+          const prop = propertyName.trim() || "Property A";
+          const rows = createSchedule
+            ? buildInstallmentRecords({ baseId: record.id, startMonth: chosenMonth, tenureMonths: tenure, amount: num, note: finalNote, extraFields: { chargeType, property: prop, paymentMethod, ...(bankLabel ? { issuanceBank: bankLabel } : {}), isRecurringPlan: true }, scheduleId })
+            : [{ ...record, chargeType, property: prop, note: finalNote }];
+          setVault((prev) => ({ ...prev, propertyCharges: [...rows, ...prev.propertyCharges] }));
+        }
+
+        setSelectedMonth(chosenMonth);
+        setAmount("");
+        setNote("");
+        setCustomBankName("");
+        setTenureMonths("1");
+        setRecurringMode("single");
+        setEntryFormOpen(false);
+        notify(`Saved ${formatRM(num)}`);
+      };
+
+      const buildBackupPayload = () => ({
+        app: "MyBelanja",
+        exportedAt: new Date().toISOString(),
+        userName,
+        workspaceLabel,
+        categories,
+        paymentMethods,
+        issuanceBanks,
+        budgets,
+        vault
+      });
+
+      const ensureDriveFolder = async (accessToken) => {
+        if (!autoCreateDriveFolder) return driveFolderId || "";
+        if (driveFolderId) return driveFolderId;
+        const query = encodeURIComponent("name='MyBelanja_Vault' and mimeType='application/vnd.google-apps.folder' and trashed=false");
+        const searchRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${query}&fields=files(id,name)`, {
+          headers: { Authorization: `Bearer ${accessToken}` }
+        });
+        if (!searchRes.ok) throw new Error("Failed to search Drive folder");
+        const searchJson = await searchRes.json();
+        let folderId = searchJson?.files?.[0]?.id || "";
+        if (!folderId) {
+          const createRes = await fetch("https://www.googleapis.com/drive/v3/files", {
+            method: "POST",
+            headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+            body: JSON.stringify({ name: "MyBelanja_Vault", mimeType: "application/vnd.google-apps.folder" })
+          });
+          if (!createRes.ok) throw new Error("Failed to create MyBelanja_Vault folder");
+          const createJson = await createRes.json();
+          folderId = createJson?.id || "";
+        }
+        setDriveFolderId(folderId);
+        writeStorage(DRIVE_FOLDER_ID_KEY, folderId);
+        return folderId;
+      };
+
+      const uploadVaultToDrive = async (token, folderIdOverride = "", { silent = false } = {}) => {
+        const activeToken = token || driveAccessToken;
+        if (!activeToken) return !silent && notify("Connect Google Drive first.");
+        setDriveSyncBusy(true);
+        try {
+          const folderId = folderIdOverride || (await ensureDriveFolder(activeToken));
+          const jsonText = JSON.stringify(buildBackupPayload(), null, 2);
+          const today = new Date().toISOString().slice(0, 10);
+
+          let latestId = driveLatestFileId;
+          if (!latestId && folderId) {
+            const q = encodeURIComponent(`name='mybelanja-vault-latest.json' and '${folderId}' in parents and trashed=false`);
+            const findRes = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`, {
+              headers: { Authorization: `Bearer ${activeToken}` }
+            });
+            if (findRes.ok) {
+              const findJson = await findRes.json();
+              latestId = findJson?.files?.[0]?.id || "";
+            }
+          }
+
+          if (latestId) {
+            const patchRes = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(latestId)}?uploadType=media`, {
+              method: "PATCH",
+              headers: { Authorization: `Bearer ${activeToken}`, "Content-Type": "application/json" },
+              body: jsonText
+            });
+            if (!patchRes.ok) throw new Error("Failed to update latest Drive backup");
+          } else {
+            const boundary = "mybelanja_vault_boundary";
+            const meta = { name: "mybelanja-vault-latest.json", mimeType: "application/json", ...(folderId ? { parents: [folderId] } : {}) };
+            const body =
+              `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(meta)}\r\n` +
+              `--${boundary}\r\nContent-Type: application/json\r\n\r\n${jsonText}\r\n--${boundary}--`;
+            const createRes = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id", {
+              method: "POST",
+              headers: { Authorization: `Bearer ${activeToken}`, "Content-Type": `multipart/related; boundary=${boundary}` },
+              body
+            });
+            if (!createRes.ok) throw new Error("Failed to create latest Drive backup");
+            const created = await createRes.json();
+            latestId = created?.id || "";
+            setDriveLatestFileId(latestId);
+            writeStorage(DRIVE_LATEST_FILE_ID_KEY, latestId);
+          }
+
+          setLastDriveSyncDate(today);
+          writeStorage(DRIVE_LAST_SYNC_DATE_KEY, today);
+          setDriveStatus(`Synced mybelanja-vault-latest.json on ${today}`);
+          if (!silent) notify("Synced to Google Drive!");
+        } catch (err) {
+          setDriveStatus(err?.message || "Google Drive sync failed.");
+          if (!silent) notify("Google Drive sync failed.");
+        } finally {
+          setDriveSyncBusy(false);
+        }
+      };
+
+      const handleConnectGoogleDrive = (promptConsent = false) => {
+        const trimmedId = (driveClientId || "").trim();
+        if (!trimmedId) return notify("Enter your Google OAuth Client ID first.");
+        if (!window.google?.accounts?.oauth2) return notify("Google Sign-In script is still loading.");
+        setDriveSyncBusy(true);
+        setDriveStatus("Requesting Google Drive permission...");
+        try {
+          const tokenClient = window.google.accounts.oauth2.initTokenClient({
+            client_id: trimmedId,
+            scope: "https://www.googleapis.com/auth/drive.file",
+            prompt: promptConsent ? "consent" : "",
+            callback: async (resp) => {
+              if (!resp?.access_token) {
+                setDriveSyncBusy(false);
+                setDriveStatus("Google Drive sign-in was cancelled or blocked.");
+                return;
+              }
+              setDriveAccessToken(resp.access_token);
+              await uploadVaultToDrive(resp.access_token, "", { silent: false });
+            }
+          });
+          tokenClient.requestAccessToken();
+        } catch {
+          setDriveSyncBusy(false);
+          notify("Could not start Google Drive sign-in.");
+        }
+      };
+
+      const handleRestoreFromDrive = async () => {
+        if (!driveAccessToken) return notify("Connect Google Drive first.");
+        setDriveSyncBusy(true);
+        try {
+          let fileId = driveLatestFileId;
+          if (!fileId) {
+            const folderClause = driveFolderId ? ` and '${driveFolderId}' in parents` : "";
+            const q = encodeURIComponent(`name='mybelanja-vault-latest.json'${folderClause} and trashed=false`);
+            const res = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,modifiedTime)&orderBy=modifiedTime%20desc&pageSize=1`, {
+              headers: { Authorization: `Bearer ${driveAccessToken}` }
+            });
+            const json = await res.json();
+            fileId = json?.files?.[0]?.id || "";
+          }
+          if (!fileId) return notify("No mybelanja-vault-latest.json found in Drive yet.");
+          const dlRes = await fetch(`https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}?alt=media`, {
+            headers: { Authorization: `Bearer ${driveAccessToken}` }
+          });
+          if (!dlRes.ok) throw new Error("Download failed");
+          const parsed = await dlRes.json();
+          if (parsed.vault) {
+            setVault({
+              expenses: Array.isArray(parsed.vault.expenses) ? parsed.vault.expenses : [],
+              incomes: Array.isArray(parsed.vault.incomes) ? parsed.vault.incomes : [],
+              propertyRentals: Array.isArray(parsed.vault.propertyRentals) ? parsed.vault.propertyRentals : [],
+              propertyCharges: Array.isArray(parsed.vault.propertyCharges) ? parsed.vault.propertyCharges : []
+            });
+          }
+          setDriveStatus("Restored vault from Google Drive.");
+          notify("Restored vault from Google Drive!");
+        } catch {
+          setDriveStatus("Could not restore from Google Drive.");
+          notify("Could not restore from Google Drive.");
+        } finally {
+          setDriveSyncBusy(false);
+        }
+      };
+
+      useEffect(() => {
+        if (!dailyAutoSync || !driveAccessToken) return;
+        const today = new Date().toISOString().slice(0, 10);
+        if (lastDriveSyncDate === today) return;
+        uploadVaultToDrive(driveAccessToken, driveFolderId, { silent: true });
+      }, [dailyAutoSync, driveAccessToken, lastDriveSyncDate, vault, budgets, categories, paymentMethods, issuanceBanks, workspaceLabel]);
+
+      const handleCameraCapture = async (e) => {
+        const file = e.target.files?.[0];
+        e.target.value = "";
+        if (!file) return;
+        setEntryFormOpen(true);
+        setOcrBusy(true);
+        setOcrRawText("");
+        setShowOcrRawText(false);
+        setOcrStatus("Preparing receipt...");
+        try {
+          const { text } = await extractTextFromReceiptFile(file, (m) => setOcrStatus(m));
+          setOcrRawText(text || "");
+          const parsed = parseReceiptText(text);
+          const meta = parseReceiptMetadata(text, categories);
+          const applied = [];
+          if (meta.suggestedEntryType) setEntryType(meta.suggestedEntryType);
+          if (parsed.amount) { setAmount(parsed.amount); applied.push(`RM ${parsed.amount}`); }
+          if (parsed.note) { setNote(parsed.note); applied.push(parsed.note); }
+          if (meta.date) { setEntryDate(meta.date); applied.push(meta.date); }
+          if (meta.paymentMethod && paymentMethods.includes(meta.paymentMethod)) { setPaymentMethod(meta.paymentMethod); applied.push(meta.paymentMethod); }
+          if (meta.issuanceBank) {
+            setIssuanceBanks((prev) => (prev.includes(meta.issuanceBank) ? prev : [...prev, meta.issuanceBank]));
+            setIssuanceBank(meta.issuanceBank);
+            applied.push(meta.issuanceBank);
+          }
+          if (meta.suggestedCategoryId) setCategoryId(meta.suggestedCategoryId);
+          if (meta.suggestedIncomeSource) setIncomeSource(meta.suggestedIncomeSource);
+          if (meta.suggestedChargeType) setChargeType(meta.suggestedChargeType);
+          setOcrStatus(applied.length > 0 ? `Detected ${applied.join(" • ")} — review & tap Save.` : "Could not detect total — inspect raw text or enter manually.");
+        } catch {
+          setOcrStatus("Receipt scan failed — enter amount manually.");
+        } finally {
+          setOcrBusy(false);
+        }
+      };
+
+      const openEditTx = (kind, item) => {
+        setEditingTx({
+          kind,
+          id: item.id,
+          date: item.date || `${item.month || selectedMonth}-01`,
+          paymentMethod: item.paymentMethod || DEFAULT_PAYMENT_METHODS[0],
+          issuanceBank: item.issuanceBank || DEFAULT_ISSUANCE_BANKS[0],
+          amount: String(item.amount ?? ""),
+          note: item.note || ""
+        });
+      };
+
+      const handleSaveEditTx = (e) => {
+        e.preventDefault();
+        if (!editingTx) return;
+        const editEval = evaluateAmountExpr(editingTx.amount);
+        const num = editEval.ok ? editEval.value : parseFloat(editingTx.amount);
+        if (!num || num <= 0) return;
+        const nextMonth = (editingTx.date || "").slice(0, 7) || selectedMonth;
+        const pmLower = String(editingTx.paymentMethod || "").toLowerCase();
+        const needsBank = pmLower === "credit card" || pmLower === "duitnow qr";
+
+        setVault((prev) => {
+          const mapItem = (it) =>
+            it.id === editingTx.id
+              ? {
+                  ...it,
+                  date: editingTx.date,
+                  month: nextMonth,
+                  paymentMethod: editingTx.paymentMethod || DEFAULT_PAYMENT_METHODS[0],
+                  issuanceBank: needsBank ? (editingTx.issuanceBank || "Unspecified Bank") : undefined,
+                  amount: num,
+                  note: (editingTx.note || "").trim()
+                }
+              : it;
+          return {
+            ...prev,
+            expenses: editingTx.kind === "expense" ? prev.expenses.map(mapItem) : prev.expenses,
+            incomes: editingTx.kind === "income" ? prev.incomes.map(mapItem) : prev.incomes,
+            propertyRentals: editingTx.kind === "rental" ? prev.propertyRentals.map(mapItem) : prev.propertyRentals,
+            propertyCharges: editingTx.kind === "charge" ? prev.propertyCharges.map(mapItem) : prev.propertyCharges
+          };
+        });
+        setEditingTx(null);
+        notify("Updated transaction.");
+      };
+
+      const handleDeleteTx = (kind, id) => {
+        setVault((prev) => ({
+          ...prev,
+          expenses: kind === "expense" ? prev.expenses.filter((x) => x.id !== id) : prev.expenses,
+          incomes: kind === "income" ? prev.incomes.filter((x) => x.id !== id) : prev.incomes,
+          propertyRentals: kind === "rental" ? prev.propertyRentals.filter((x) => x.id !== id) : prev.propertyRentals,
+          propertyCharges: kind === "charge" ? prev.propertyCharges.filter((x) => x.id !== id) : prev.propertyCharges
+        }));
+        setEditingTx(null);
+        notify("Deleted transaction.");
+      };
+
+      const handleExportJson = () => {
+        const nowIso = new Date().toISOString();
+        const payload = buildBackupPayload();
+        const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `mybelanja-backup-${selectedMonth}.json`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setLastBackupAt(nowIso);
+        writeStorage(LAST_BACKUP_KEY, nowIso);
+        notify("Downloaded JSON backup.");
+      };
+
+      const handleImportJson = (e) => {
+        const file = e.target.files?.[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const parsed = JSON.parse(String(reader.result || "{}"));
+            if (parsed.vault) {
+              setVault({
+                expenses: Array.isArray(parsed.vault.expenses) ? parsed.vault.expenses : [],
+                incomes: Array.isArray(parsed.vault.incomes) ? parsed.vault.incomes : [],
+                propertyRentals: Array.isArray(parsed.vault.propertyRentals) ? parsed.vault.propertyRentals : [],
+                propertyCharges: Array.isArray(parsed.vault.propertyCharges) ? parsed.vault.propertyCharges : []
+              });
+            }
+            notify("Restored backup successfully.");
+          } catch {
+            notify("Invalid JSON backup file.");
+          }
+        };
+        reader.readAsText(file);
+        e.target.value = "";
+      };
+
+      const overviewRootSlices = [
+        { key: "income", label: "Income", value: totalIncome, color: "#10b981" },
+        { key: "spending", label: "Spending", value: totalSpending, color: "#ef4444" }
+      ];
+
+      const yearlySlices = [
+        { key: "income", label: "Yearly Income", value: yearlySummary.totalIncomeYear, color: "#10b981" },
+        { key: "spending", label: "Yearly Spending", value: yearlySummary.totalSpendingYear, color: "#ef4444" }
+      ];
+
+      const yearlyCategoryTotals = useMemo(() => {
+        const map = {};
+        vault.expenses
+          .filter((e) => String(e.month || "").startsWith(`${selectedYear}-`))
+          .forEach((e) => {
+            const cid = e.categoryId || categories[0]?.id || "work-meal";
+            map[cid] = (map[cid] || 0) + Number(e.amount || 0);
+          });
+        return Object.entries(map)
+          .map(([cid, value]) => {
+            const cat = categoryMap[cid] || { id: cid, name: cid, emoji: "🧾", color: "#64748b" };
+            return { key: cid, label: `${cat.emoji} ${cat.name}`, value, color: cat.color };
+          })
+          .sort((a, b) => b.value - a.value);
+      }, [vault.expenses, selectedYear, categoryMap, categories]);
+
+      const handleAddCategory = (e) => {
+        e.preventDefault();
+        const trimmed = (newCatName || "").trim();
+        if (!trimmed) return notify("Enter a spending category name.");
+        const id = `${trimmed.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "cat"}-${Date.now().toString(36).slice(-4)}`;
+        const created = { id, name: trimmed, emoji: (newCatEmoji || "🏷️").trim() || "🏷️", color: newCatColor || "#0ea5e9" };
+        setCategories((prev) => [...prev, created]);
+        setCategoryId(created.id);
+        setBudgetCatId(created.id);
+        setNewCatName("");
+        notify(`Added category "${created.name}".`);
+      };
+
+      const startEditCategory = (cat) => {
+        setEditingCatId(cat.id);
+        setEditingCatName(cat.name);
+        setEditingCatEmoji(cat.emoji || "🏷️");
+        setEditingCatColor(cat.color || "#0ea5e9");
+      };
+
+      const handleSaveEditCategory = (e) => {
+        e.preventDefault();
+        if (!editingCatId) return;
+        const trimmed = (editingCatName || "").trim();
+        if (!trimmed) return notify("Category name cannot be empty.");
+        setCategories((prev) =>
+          prev.map((c) => (c.id === editingCatId ? { ...c, name: trimmed, emoji: (editingCatEmoji || "🏷️").trim() || "🏷️", color: editingCatColor || c.color } : c))
+        );
+        setEditingCatId(null);
+        notify("Updated spending category.");
+      };
+
+      const handleDeleteCategory = (cid) => {
+        if (categories.length <= 1) return notify("Keep at least one spending category.");
+        const fallbackId = categories.find((c) => c.id !== cid)?.id || DEFAULT_CATEGORIES[0].id;
+        setCategories((prev) => prev.filter((c) => c.id !== cid));
+        setVault((prev) => ({
+          ...prev,
+          expenses: prev.expenses.map((ex) => (ex.categoryId === cid ? { ...ex, categoryId: fallbackId } : ex))
+        }));
+        if (categoryId === cid) setCategoryId(fallbackId);
+        if (budgetCatId === cid) setBudgetCatId(fallbackId);
+        if (editingCatId === cid) setEditingCatId(null);
+        notify("Removed category (transactions reassigned).");
+      };
+
+      const handleAddPaymentMethod = (e) => {
+        e.preventDefault();
+        const trimmed = (newPaymentMethodName || "").trim();
+        if (!trimmed) return notify("Enter a payment method name.");
+        if (paymentMethods.some((pm) => pm.toLowerCase() === trimmed.toLowerCase())) {
+          return notify("That payment method already exists.");
+        }
+        setPaymentMethods((prev) => [...prev, trimmed]);
+        setPaymentMethod(trimmed);
+        setNewPaymentMethodName("");
+        notify(`Added payment method "${trimmed}".`);
+      };
+
+      const startEditPaymentMethod = (idx, pm) => {
+        setEditingPaymentIndex(idx);
+        setEditingPaymentValue(pm);
+      };
+
+      const handleSaveEditPaymentMethod = (e) => {
+        e.preventDefault();
+        if (editingPaymentIndex === null) return;
+        const trimmed = (editingPaymentValue || "").trim();
+        if (!trimmed) return notify("Payment method cannot be empty.");
+        const oldName = paymentMethods[editingPaymentIndex];
+        setPaymentMethods((prev) => prev.map((pm, idx) => (idx === editingPaymentIndex ? trimmed : pm)));
+        if (oldName && oldName !== trimmed) {
+          const remap = (arr) => arr.map((x) => (x === oldName ? trimmed : x));
+          setVault((prev) => ({
+            expenses: remap(prev.expenses),
+            incomes: remap(prev.incomes),
+            propertyRentals: remap(prev.propertyRentals),
+            propertyCharges: remap(prev.propertyCharges)
+          }));
+          if (paymentMethod === oldName) setPaymentMethod(trimmed);
+        }
+        setEditingPaymentIndex(null);
+        notify("Updated payment method.");
+      };
+
+      const handleDeletePaymentMethod = (idx) => {
+        if (paymentMethods.length <= 1) return notify("Keep at least one payment method.");
+        const target = paymentMethods[idx];
+        const fallback = paymentMethods.find((_, i) => i !== idx) || "Cash";
+        setPaymentMethods((prev) => prev.filter((_, i) => i !== idx));
+        const remap = (arr) => arr.map((x) => (x === target ? fallback : x));
+        setVault((prev) => ({
+          expenses: remap(prev.expenses),
+          incomes: remap(prev.incomes),
+          propertyRentals: remap(prev.propertyRentals),
+          propertyCharges: remap(prev.propertyCharges)
+        }));
+        if (paymentMethod === target) setPaymentMethod(fallback);
+        if (editingPaymentIndex === idx) setEditingPaymentIndex(null);
+        notify(`Removed "${target}" (records moved to ${fallback}).`);
+      };
+
+      const allMonthTransactions = useMemo(() => (
+        [
+          ...monthExpenses.map((x) => ({ ...x, _kind: "expense", _label: categoryMap[x.categoryId]?.name || "Spend", _color: "text-rose-600" })),
+          ...monthIncomes.map((x) => ({ ...x, _kind: "income", _label: x.source || "Income", _color: "text-emerald-600" })),
+          ...monthRentals.map((x) => ({ ...x, _kind: "rental", _label: `${x.property || "Property"} • Rental`, _color: "text-emerald-600" })),
+          ...monthCharges.map((x) => ({ ...x, _kind: "charge", _label: `${x.property || "Property"} • ${x.chargeType || "Charge"}`, _color: "text-orange-600" }))
+        ].sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")))
+      ), [monthExpenses, monthIncomes, monthRentals, monthCharges, categoryMap]);
+
+      const renderPaymentDrilldownContent = () => {
+        const pmLower = String(selectedPaymentMethod || "").toLowerCase();
+        const isDuitNow = pmLower === "duitnow qr";
+        const isCreditCard = pmLower === "credit card";
+
+        const renderBankInspector = ({ title, badgeLabel, bankSlices, activeBank, setActiveBank, targetPaymentLower }) => {
+          if (!bankSlices || bankSlices.length === 0) return null;
+          const bankTotal = bankSlices.reduce((s, x) => s + Number(x.value || 0), 0);
+          const chosenBank = activeBank || bankSlices[0]?.key || "";
+          const bankTx = monthExpenses.filter(
+            (e) =>
+              String(e.paymentMethod || "").toLowerCase() === targetPaymentLower &&
+              (String(e.issuanceBank || "Unspecified Bank").trim() || "Unspecified Bank") === chosenBank
+          );
+          const bankSum = bankTx.reduce((s, x) => s + Number(x.amount || 0), 0);
+          const catSubTotals = Object.entries(
+            bankTx.reduce((acc, tx) => {
+              const label = categoryMap[tx.categoryId]?.name || tx.categoryId || "Spend";
+              acc[label] = (acc[label] || 0) + Number(tx.amount || 0);
+              return acc;
+            }, {})
+          ).sort((a, b) => b[1] - a[1]);
+
+          return (
+            <div className="p-4 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-sm font-extrabold text-indigo-950">{title}</h3>
+                {activeBank && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveBank(null)}
+                    className="px-2.5 py-1 rounded-lg bg-white border border-indigo-300 text-xs font-bold text-indigo-950"
+                  >
+                    Clear ({activeBank})
+                  </button>
+                )}
+              </div>
+
+              <PieChart
+                slices={bankSlices}
+                selectedKey={chosenBank}
+                onSelect={(b) => setActiveBank((curr) => (curr === b ? null : b))}
+              />
+
+              <div className="p-4 rounded-2xl bg-white border border-indigo-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-extrabold text-indigo-950">{badgeLabel} • {chosenBank}</span>
+                  <span className="font-bold text-slate-600">
+                    {bankTx.length} tx • {formatRM(bankSum)} ({bankTotal > 0 ? ((bankSum / bankTotal) * 100).toFixed(1) : "0.0"}%)
+                  </span>
+                </div>
+                {catSubTotals.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {catSubTotals.map(([catLabel, sum]) => (
+                      <span key={catLabel} className="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-950 text-[11px] font-bold border border-indigo-100">
+                        {catLabel}: {formatRM(sum)}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                  {bankTx.map((item) => (
+                    <div key={item.id} className="flex items-center justify-between px-3.5 py-2.5 text-xs sm:text-sm bg-white">
+                      <div>
+                        <div className="font-semibold text-slate-900">{item.note || categoryMap[item.categoryId]?.name || "Expense"}</div>
+                        <div className="text-[11px] text-slate-500">{item.date} • {categoryMap[item.categoryId]?.name || "Spend"}</div>
+                      </div>
+                      <div className="flex items-center gap-2.5">
+                        <span className="font-extrabold text-rose-600">{formatRM(item.amount)}</span>
+                        <button type="button" onClick={() => openEditTx("expense", item)} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-bold">Edit</button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          );
+        };
+
+        return (
+          <div className="space-y-4">
+            <PieChart
+              slices={paymentMethodTotals}
+              selectedKey={selectedPaymentMethod}
+              onSelect={(pmKey) => {
+                setSelectedPaymentMethod((curr) => (curr === pmKey ? null : pmKey));
+                setSelectedIssuanceBank(null);
+                setSelectedCreditCardBank(null);
+                setSelectedDuitNowBank(null);
+              }}
+            />
+            {isCreditCard &&
+              renderBankInspector({
+                title: "Credit Card Issuing Bank Breakdown",
+                badgeLabel: "Credit Card Bank Details",
+                bankSlices: creditCardBankTotals,
+                activeBank: selectedCreditCardBank,
+                setActiveBank: setSelectedCreditCardBank,
+                targetPaymentLower: "credit card"
+              })}
+            {isDuitNow &&
+              renderBankInspector({
+                title: "DuitNow QR Bank Source Breakdown",
+                badgeLabel: "DuitNow QR Bank Details",
+                bankSlices: duitNowBankTotals,
+                activeBank: selectedDuitNowBank,
+                setActiveBank: setSelectedDuitNowBank,
+                targetPaymentLower: "duitnow qr"
+              })}
+          </div>
+        );
+      };
+
+      const renderYearlyDrilldownContent = () => {
+        const maxVal = Math.max(1, ...yearlySummary.months.map((m) => Math.max(m.income, m.spending)));
+        return (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200">
+                <div className="text-xs font-bold text-emerald-800">Yearly Income</div>
+                <div className="text-xl font-extrabold text-emerald-700 mt-1">{formatRM(yearlySummary.totalIncomeYear)}</div>
+              </div>
+              <div className="p-4 rounded-xl bg-rose-50 border border-rose-200">
+                <div className="text-xs font-bold text-rose-800">Yearly Spending</div>
+                <div className="text-xl font-extrabold text-rose-700 mt-1">{formatRM(yearlySummary.totalSpendingYear)}</div>
+              </div>
+              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200">
+                <div className="text-xs font-bold text-slate-600">Yearly Net</div>
+                <div className="text-xl font-extrabold text-slate-900 mt-1">{formatRM(yearlySummary.netYear)}</div>
+              </div>
+            </div>
+
+            <PieChart
+              slices={yearlySlices}
+              selectedKey={yearlySlice}
+              onSelect={(k) => setYearlySlice((curr) => (curr === k ? null : k))}
+            />
+
+            <div className="p-4 rounded-2xl bg-white border border-slate-200 space-y-3">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                <span>Yearly Spending by Category ({selectedYear})</span>
+                <span className="text-slate-500">{yearlyCategoryTotals.length} categories</span>
+              </div>
+              <PieChart
+                slices={yearlyCategoryTotals}
+                selectedKey={selectedCategory}
+                onSelect={(cid) => setSelectedCategory((curr) => (curr === cid ? null : cid))}
+              />
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-700">
+                <span>Monthly Comparison ({selectedYear}) — tap a month to switch</span>
+                {selectedYearlyMonth && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedMonth(selectedYearlyMonth);
+                      setActiveTab("overview");
+                      setChartPopup(null);
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300 font-extrabold"
+                  >
+                    Open {selectedYearlyMonth} →
+                  </button>
+                )}
+              </div>
+              <div className="space-y-2">
+                {yearlySummary.months.map((m) => {
+                  const incPct = (m.income / maxVal) * 100;
+                  const expPct = (m.spending / maxVal) * 100;
+                  const active = selectedYearlyMonth === m.key;
+                  return (
+                    <button
+                      key={m.key}
+                      type="button"
+                      onClick={() => setSelectedYearlyMonth((curr) => (curr === m.key ? null : m.key))}
+                      className={`w-full p-2.5 rounded-xl border text-left transition ${
+                        active ? "bg-slate-900 text-white border-slate-900" : "bg-white hover:bg-slate-50 text-slate-800 border-slate-200"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between text-xs font-bold mb-1.5">
+                        <span>{m.key}</span>
+                        <span className={active ? "text-amber-300" : "text-slate-600"}>
+                          Inc {formatRM(m.income)} • Exp {formatRM(m.spending)} • Net {formatRM(m.net)}
+                        </span>
+                      </div>
+                      <div className="space-y-1">
+                        <div className="h-1.5 rounded-full bg-slate-200/70 overflow-hidden">
+                          <div className="h-full bg-emerald-500" style={{ width: `${incPct}%` }} />
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-200/70 overflow-hidden">
+                          <div className="h-full bg-rose-500" style={{ width: `${expPct}%` }} />
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+              {selectedYearlyMonth && (() => {
+                const mRow = yearlySummary.months.find((x) => x.key === selectedYearlyMonth);
+                if (!mRow) return null;
+                return (
+                  <div className="p-3 rounded-xl bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div>
+                      <span className="font-extrabold text-amber-300">{mRow.key}</span>{" "}
+                      <span>• Income {formatRM(mRow.income)} • Spending {formatRM(mRow.spending)} • Net {formatRM(mRow.net)}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedMonth(mRow.key);
+                        setActiveTab("overview");
+                        setChartPopup(null);
+                      }}
+                      className="px-3 py-1 rounded-lg bg-amber-300 text-slate-950 font-extrabold"
+                    >
+                      Switch to {mRow.key} →
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
+          </div>
+        );
+      };
+
+      const renderOverviewDrilldownContent = () => (
+        <div className="space-y-4">
+          {overviewLevel !== "root" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold text-slate-600">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button type="button" onClick={() => { setOverviewLevel("categories"); setSelectedCategory(null); }} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-900">Spending Categories</button>
+                {overviewLevel === "items" && <span>/</span>}
+                {overviewLevel === "items" && (
+                  <span className="px-2.5 py-1 rounded-lg bg-slate-900 text-amber-300">
+                    {categoryMap[selectedCategory]?.emoji} {categoryMap[selectedCategory]?.name || selectedCategory}
+                  </span>
+                )}
+              </div>
+              <button type="button" onClick={() => { if (overviewLevel === "items") setOverviewLevel("categories"); else { setOverviewLevel("root"); setSelectedSlice(null); setSelectedCategory(null); } }} className="px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800">← Back</button>
+            </div>
+          )}
+          {overviewLevel === "root" && <PieChart slices={overviewRootSlices} selectedKey={selectedSlice} onSelect={(key) => { setSelectedSlice(key); if (key === "spending") setOverviewLevel("categories"); }} />}
+          {overviewLevel === "categories" && <PieChart slices={categoryTotals} selectedKey={selectedCategory} onSelect={(cid) => { setSelectedCategory(cid); setOverviewLevel("items"); }} />}
+          {overviewLevel === "items" && (
+            <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+              {monthExpenses.filter((e) => e.categoryId === selectedCategory).map((item) => (
+                <div key={item.id} className="flex items-center justify-between px-4 py-3 text-sm bg-white">
+                  <div>
+                    <div className="font-semibold">{item.note || "Expense"}</div>
+                    <div className="text-xs text-slate-500">{item.date}{item.paymentMethod ? ` • ${item.paymentMethod}` : ""}{item.issuanceBank ? ` (${item.issuanceBank})` : ""}</div>
+                  </div>
+                  <div className="flex items-center gap-3">
+                    <span className="font-extrabold text-rose-600">{formatRM(item.amount)}</span>
+                    <button type="button" onClick={() => openEditTx("expense", item)} className="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold">Edit</button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      );
+
+      const renderPropertyDrilldownContent = () => (
+        <div className="space-y-4">
+          <PieChart
+            slices={propertySlices}
+            selectedKey={propSlice}
+            onSelect={(key) => { setPropSlice((curr) => (curr === key ? null : key)); setSelectedPropertyName(null); setSelectedChargeCategory(null); setSelectedChargePaymentMethod(null); }}
+          />
+          {propSlice && (
+            <PieChart
+              slices={propertyBreakdownSlices}
+              selectedKey={selectedPropertyName}
+              onSelect={(propKey) => { setSelectedPropertyName((curr) => (curr === propKey ? null : propKey)); setSelectedChargeCategory(null); setSelectedChargePaymentMethod(null); }}
+            />
+          )}
+          {propSlice === "charges" && selectedPropertyName && (
+            <PieChart slices={chargeCategorySlices} selectedKey={selectedChargeCategory} onSelect={(ctKey) => { setSelectedChargeCategory((curr) => (curr === ctKey ? null : ctKey)); setSelectedChargePaymentMethod(null); }} />
+          )}
+          {propSlice === "charges" && selectedPropertyName && selectedChargeCategory && (
+            <PieChart slices={chargePaymentMethodSlices} selectedKey={selectedChargePaymentMethod} onSelect={(pmKey) => setSelectedChargePaymentMethod((curr) => (curr === pmKey ? null : pmKey))} />
+          )}
+        </div>
+      );
+
+      if (showLanding) {
+        return (
+          <div className="min-h-screen batik-nav flex items-center justify-center p-4">
+            <div className="w-full max-w-md bg-white rounded-3xl p-6 sm:p-8 shadow-2xl border-2 border-amber-400/80 space-y-6 text-center">
+              <div className="flex flex-col items-center gap-3">
+                <div className="w-32 h-32 rounded-3xl bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900 border-2 border-amber-400 shadow-lg flex items-center justify-center">
+                  {renderGoldHouseVaultLogo("w-28 h-28")}
+                </div>
+                <div>
+                  <h1 className="text-2xl font-extrabold text-slate-900">MyBelanja</h1>
+                  <p className="text-xs font-bold uppercase tracking-wider text-amber-700 mt-0.5">Property &amp; Expense Tracker</p>
+                </div>
+              </div>
+              <form onSubmit={handleLandingSubmit} className="space-y-4 text-left">
+                <label className="block space-y-1.5">
+                  <span className="text-xs font-extrabold text-slate-700">Portfolio / Entity Name</span>
+                  <input
+                    type="text"
+                    value={landingNameInput}
+                    onChange={(e) => setLandingNameInput(e.target.value)}
+                    placeholder="e.g. Jameson Holdings or Personal"
+                    className="w-full px-4 py-3 rounded-2xl border border-slate-300 bg-slate-50 text-sm font-semibold outline-none"
+                    required
+                  />
+                </label>
+                <button type="submit" className="w-full py-3 rounded-2xl bg-emerald-700 hover:bg-emerald-800 text-amber-200 text-sm font-extrabold shadow-md">
+                  Continue to MyBelanja →
+                </button>
+              </form>
+            </div>
+          </div>
+        );
+      }
+
+      return (
+        <div className="max-w-5xl mx-auto p-3 sm:p-6 space-y-5 pb-28">
+          {toast && <div className="fixed bottom-5 right-44 z-50 bg-slate-900 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow-lg">{toast}</div>}
+
+          <button
+            type="button"
+            onClick={() => setEntryFormOpen(true)}
+            aria-label="Create transaction"
+            className="fixed bottom-5 right-5 z-40 px-4 h-14 rounded-full bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xl border-2 border-amber-300 flex items-center gap-2 transition active:scale-95"
+          >
+            <span className="text-2xl font-extrabold leading-none">➕</span>
+            <span className="text-xs font-extrabold tracking-wide pr-1">Create Transaction</span>
+          </button>
+
+          <header className="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                onClick={() => logoInputRef.current?.click()}
+                className="w-16 h-16 rounded-2xl border-2 border-amber-400/80 shadow-sm shrink-0 bg-gradient-to-br from-emerald-950 via-emerald-900 to-slate-900 flex items-center justify-center overflow-hidden"
+              >
+                {!logoImgFailed && logoDataUrl ? (
+                  <img src={logoDataUrl} alt="MyBelanja Logo" onError={() => setLogoImgFailed(true)} className="w-full h-full object-cover" />
+                ) : (
+                  renderGoldHouseVaultLogo("w-14 h-14")
+                )}
+              </button>
+              <input
+                ref={logoInputRef}
+                type="file"
+                accept="image/*"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (!f) return;
+                  const r = new FileReader();
+                  r.onload = () => {
+                    if (String(r.result || "").startsWith("data:image/")) {
+                      setLogoImgFailed(false);
+                      setLogoDataUrl(String(r.result));
+                    }
+                  };
+                  r.readAsDataURL(f);
+                }}
+                className="hidden"
+              />
+              <div>
+                <p className="text-xs font-semibold text-slate-700">MyBelanja • v2026.02.035</p>
+                {workspaceLabel && <p className="text-[11px] text-slate-500">{workspaceLabel}</p>}
+              </div>
+              <input
+                type="text"
+                value={workspaceLabel}
+                onChange={(e) => setWorkspaceLabel(e.target.value)}
+                placeholder="Entity/Portfolio name"
+                className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-semibold bg-slate-50 w-44 sm:w-56"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleToggleDemoData}
+                aria-pressed={hasDemoData}
+                className={`px-3 py-1.5 rounded-xl border text-xs font-extrabold transition ${
+                  hasDemoData ? "bg-rose-50 border-rose-300 text-rose-800" : "bg-amber-50 border-amber-300 text-amber-950"
+                }`}
+              >
+                {hasDemoData ? "Demo (On — Click to Clear)" : "Demo"}
+              </button>
+              <input
+                type="month"
+                value={selectedMonth}
+                onChange={(e) => setSelectedMonth(e.target.value || currentMonthKey())}
+                className="px-3 py-1.5 rounded-xl border border-slate-300 text-xs font-bold bg-white"
+              />
+            </div>
+          </header>
+
+          {entryFormOpen && (
+            <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4" onClick={() => setEntryFormOpen(false)}>
+              <div className="bg-white rounded-3xl w-full max-w-2xl max-h-[90vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between">
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">➕ Create Transaction</h2>
+                    <p className="text-[11px] text-slate-500">Record a spend, income, property rental, or property charge</p>
+                  </div>
+                  <button type="button" onClick={() => setEntryFormOpen(false)} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold">✕ Close</button>
+                </div>
+
+                <div className="inline-flex flex-wrap gap-1 p-1 rounded-xl bg-slate-100 border border-slate-200">
+                  {[
+                    { id: "spend", label: "Spend" },
+                    { id: "income", label: "Income" },
+                    { id: "rental", label: "Property Rental" },
+                    { id: "charge", label: "Property Charge" }
+                  ].map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setEntryType(t.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold ${entryType === t.id ? "bg-slate-900 text-amber-300" : "text-slate-700"}`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-2xl bg-amber-50/70 border border-amber-300/70">
+                  <div className="text-xs">
+                    <div className="font-extrabold text-slate-900">Auto-Fill from Receipt (OCR + PDF)</div>
+                    <div className="text-[11px] text-slate-600">Snap a photo or upload a photo, PDF, or text receipt</div>
+                  </div>
+                  <div className="flex gap-2">
+                    <button type="button" disabled={ocrBusy} onClick={() => cameraInputRef.current?.click()} className="px-3.5 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold">
+                      📷 {ocrBusy ? "Scanning..." : "Snap Receipt"}
+                    </button>
+                    <button type="button" disabled={ocrBusy} onClick={() => galleryInputRef.current?.click()} className="px-3.5 py-2 rounded-xl bg-slate-900 text-amber-200 text-xs font-extrabold">
+                      📎 Upload Photo / File
+                    </button>
+                  </div>
+                  <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" onChange={handleCameraCapture} className="hidden" />
+                  <input ref={galleryInputRef} type="file" accept="image/*,application/pdf,.pdf,.txt,.csv,.tsv,.md,.log,.html,.htm" onChange={handleCameraCapture} className="hidden" />
+                </div>
+
+                {ocrStatus && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 space-y-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-amber-950">{ocrStatus}</span>
+                      {ocrRawText && (
+                        <button type="button" onClick={() => setShowOcrRawText((v) => !v)} className="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-[11px] font-bold text-amber-950">
+                          {showOcrRawText ? "Hide Text" : "Raw Text"}
+                        </button>
+                      )}
+                    </div>
+                    {showOcrRawText && ocrRawText && (
+                      <pre className="text-[11px] bg-white/90 text-slate-700 p-2.5 rounded-lg border border-amber-200 max-h-40 overflow-auto whitespace-pre-wrap">{ocrRawText}</pre>
+                    )}
+                  </div>
+                )}
+
+                <form onSubmit={handleSubmitEntry} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-start">
+                  <input type="date" value={entryDate} onChange={(e) => setEntryDate(e.target.value || todayDateKey())} className="sm:col-span-4 px-2.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-slate-50" />
+                  <div className="sm:col-span-4 space-y-1.5">
+                    <select value={paymentMethod} onChange={(e) => setPaymentMethod(e.target.value)} className="w-full px-2.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-slate-50">
+                      {paymentMethods.map((pm) => <option key={pm} value={pm}>{pm}</option>)}
+                    </select>
+                    {(() => {
+                      const pmLower = String(paymentMethod).toLowerCase();
+                      if (pmLower !== "credit card" && pmLower !== "duitnow qr") return null;
+                      return (
+                        <div className="space-y-1">
+                          <label className="block text-[10px] font-extrabold uppercase tracking-wide text-indigo-900">
+                            {pmLower === "duitnow qr" ? "DuitNow QR Bank (Source / Issuing Bank)" : "Credit Card Issuing Bank"}
+                          </label>
+                          <select value={issuanceBank} onChange={(e) => setIssuanceBank(e.target.value)} className="w-full px-2.5 py-2 rounded-xl border border-indigo-300 bg-indigo-50/70 text-xs font-semibold text-indigo-950">
+                            {issuanceBanks.map((b) => <option key={b} value={b}>{b}</option>)}
+                            <option value="__custom__">+ Other Bank...</option>
+                          </select>
+                          {issuanceBank === "__custom__" && (
+                            <input type="text" value={customBankName} onChange={(e) => setCustomBankName(e.target.value)} placeholder="Enter bank name" className="w-full px-2.5 py-1.5 rounded-xl border border-indigo-300 bg-white text-xs font-semibold" />
+                          )}
+                        </div>
+                      );
+                    })()}
+                  </div>
+                  <input type="text" inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="Amount or calc" className="sm:col-span-4 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-slate-50" required />
+
+                  {entryType === "spend" && (
+                    <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className="sm:col-span-6 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-slate-50">
+                      {categories.map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
+                    </select>
+                  )}
+                  {entryType === "income" && (
+                    <select value={incomeSource} onChange={(e) => setIncomeSource(e.target.value)} className="sm:col-span-6 px-3 py-2.5 rounded-xl border border-slate-300 text-sm font-semibold bg-slate-50">
+                      {INCOME_SOURCES.map((src) => <option key={src} value={src}>{src}</option>)}
+                    </select>
+                  )}
+                  {entryType === "rental" && (
+                    <input type="text" value={propertyName} onChange={(e) => setPropertyName(e.target.value)} placeholder="Property name" className="sm:col-span-6 px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-slate-50" />
+                  )}
+                  {entryType === "charge" && (
+                    <div className="sm:col-span-6 grid grid-cols-2 gap-2">
+                      <input type="text" value={propertyName} onChange={(e) => setPropertyName(e.target.value)} placeholder="Property" className="px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-slate-50" />
+                      <select value={chargeType} onChange={(e) => setChargeType(e.target.value)} className="px-2 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-slate-50">
+                        {PROPERTY_CHARGE_TYPES.map((ct) => <option key={ct} value={ct}>{ct}</option>)}
+                      </select>
+                    </div>
+                  )}
+
+                  <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="Note / Merchant" className="sm:col-span-6 px-3 py-2.5 rounded-xl border border-slate-300 text-sm bg-slate-50" />
+
+                  {(entryType === "spend" || entryType === "charge") && (
+                    <div className="sm:col-span-12 flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                      <select value={recurringMode} onChange={(e) => setRecurringMode(e.target.value)} className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white font-semibold">
+                        <option value="single">Single entry</option>
+                        <option value="schedule">Repeat monthly schedule</option>
+                      </select>
+                      {(recurringMode === "schedule" || (entryType === "spend" && categoryId === "cc-installment") || (entryType === "charge" && chargeType === "Home Loan")) && (
+                        <label className="flex items-center gap-1.5 font-semibold text-slate-700">
+                          <span>Months:</span>
+                          <input type="number" min="1" max="480" value={tenureMonths} onChange={(e) => setTenureMonths(e.target.value)} className="w-20 px-2 py-1 rounded-lg border border-slate-300 bg-white font-bold" />
+                        </label>
+                      )}
+                    </div>
+                  )}
+
+                  <button type="submit" className="sm:col-span-12 px-4 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-extrabold">Save Transaction</button>
+                </form>
+
+                {/* Quick Manage buttons inside Create Transaction modal */}
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setShowCategoryManager((v) => !v)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold"
+                  >
+                    {showCategoryManager ? "Hide Categories Manager" : "🏷️ Add / Edit Categories"}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowPaymentManager((v) => !v)}
+                    className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold"
+                  >
+                    {showPaymentManager ? "Hide Payment Methods Manager" : "💳 Add / Edit Payment Methods"}
+                  </button>
+                </div>
+
+                {showCategoryManager && (
+                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+                    <div className="text-xs font-extrabold text-slate-900">Spending Categories ({categories.length})</div>
+                    <form onSubmit={handleAddCategory} className="flex flex-wrap gap-2">
+                      <input type="text" value={newCatEmoji} onChange={(e) => setNewCatEmoji(e.target.value)} aria-label="Category emoji" className="w-14 px-2 py-1.5 rounded-lg border border-slate-300 bg-white text-center text-sm" />
+                      <input type="text" value={newCatName} onChange={(e) => setNewCatName(e.target.value)} placeholder="New spending category name" className="flex-1 min-w-[160px] px-3 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-semibold" />
+                      <input type="color" value={newCatColor} onChange={(e) => setNewCatColor(e.target.value)} aria-label="Category color" className="w-10 h-8 rounded border border-slate-300 bg-white" />
+                      <button type="submit" className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-extrabold">+ Add</button>
+                    </form>
+                    <div className="max-h-48 overflow-y-auto divide-y divide-slate-200 bg-white rounded-xl border border-slate-200">
+                      {categories.map((cat) => (
+                        <div key={cat.id} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                          {editingCatId === cat.id ? (
+                            <form onSubmit={handleSaveEditCategory} className="flex-1 flex flex-wrap items-center gap-1.5">
+                              <input type="text" value={editingCatEmoji} onChange={(e) => setEditingCatEmoji(e.target.value)} className="w-12 px-1.5 py-1 rounded border border-slate-300 text-center" />
+                              <input type="text" value={editingCatName} onChange={(e) => setEditingCatName(e.target.value)} className="flex-1 px-2 py-1 rounded border border-slate-300 font-semibold" />
+                              <input type="color" value={editingCatColor} onChange={(e) => setEditingCatColor(e.target.value)} className="w-8 h-7 rounded border border-slate-300" />
+                              <button type="submit" className="px-2.5 py-1 rounded bg-emerald-600 text-white font-bold">Save</button>
+                              <button type="button" onClick={() => setEditingCatId(null)} className="px-2 py-1 rounded bg-slate-100 font-bold">Cancel</button>
+                            </form>
+                          ) : (
+                            <>
+                              <span className="flex items-center gap-2 font-semibold text-slate-800">
+                                <span className="w-2.5 h-2.5 rounded-full inline-block" style={{ backgroundColor: cat.color }} />
+                                {cat.emoji} {cat.name}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button type="button" onClick={() => startEditCategory(cat)} className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-bold">Edit</button>
+                                <button type="button" onClick={() => handleDeleteCategory(cat.id)} className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">Delete</button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {showPaymentManager && (
+                  <div className="p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200 space-y-3">
+                    <div className="text-xs font-extrabold text-indigo-950">Payment Methods ({paymentMethods.length})</div>
+                    <form onSubmit={handleAddPaymentMethod} className="flex flex-wrap gap-2">
+                      <input type="text" value={newPaymentMethodName} onChange={(e) => setNewPaymentMethodName(e.target.value)} placeholder="New payment method (e.g. Boost, Atome)" className="flex-1 min-w-[180px] px-3 py-1.5 rounded-lg border border-indigo-300 bg-white text-xs font-semibold" />
+                      <button type="submit" className="px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-xs font-extrabold">+ Add</button>
+                    </form>
+                    <div className="max-h-48 overflow-y-auto divide-y divide-indigo-100 bg-white rounded-xl border border-indigo-200">
+                      {paymentMethods.map((pm, idx) => (
+                        <div key={`${pm}-${idx}`} className="px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                          {editingPaymentIndex === idx ? (
+                            <form onSubmit={handleSaveEditPaymentMethod} className="flex-1 flex items-center gap-1.5">
+                              <input type="text" value={editingPaymentValue} onChange={(e) => setEditingPaymentValue(e.target.value)} className="flex-1 px-2 py-1 rounded border border-indigo-300 font-semibold" />
+                              <button type="submit" className="px-2.5 py-1 rounded bg-indigo-600 text-white font-bold">Save</button>
+                              <button type="button" onClick={() => setEditingPaymentIndex(null)} className="px-2 py-1 rounded bg-slate-100 font-bold">Cancel</button>
+                            </form>
+                          ) : (
+                            <>
+                              <span className="font-semibold text-slate-900">{pm}</span>
+                              <div className="flex items-center gap-1.5">
+                                <button type="button" onClick={() => startEditPaymentMethod(idx, pm)} className="px-2 py-0.5 rounded bg-slate-100 hover:bg-slate-200 font-bold">Edit</button>
+                                <button type="button" onClick={() => handleDeletePaymentMethod(idx)} className="px-2 py-0.5 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">Delete</button>
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <nav className="batik-nav p-2.5 rounded-2xl grid grid-cols-2 sm:grid-cols-4 gap-2 border-2 border-amber-400/70">
+            {[
+              { id: "overview", label: "Overview", icon: "📊" },
+              { id: "property", label: "Property Mgmt", icon: "🏠" },
+              { id: "drive", label: "Google Drive", icon: "☁️" },
+              { id: "yearly", label: "Yearly Summary", icon: "📅" }
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-extrabold border ${
+                  activeTab === tab.id ? "bg-amber-300 text-slate-950 border-amber-100" : "bg-slate-950/75 text-amber-50 border-amber-400/35"
+                }`}
+              >
+                {tab.icon} {tab.label}
+              </button>
+            ))}
+          </nav>
+
+          {activeTab === "overview" && (
+            <div className="space-y-5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-white rounded-2xl p-4 border border-slate-200">
+                  <div className="text-xs font-bold text-slate-500">Income (incl. Net Property)</div>
+                  <div className="text-2xl font-extrabold text-emerald-600 mt-1">{formatRM(totalIncome)}</div>
+                </div>
+                <div className="bg-white rounded-2xl p-4 border border-slate-200">
+                  <div className="text-xs font-bold text-slate-500">Monthly Spending</div>
+                  <div className="text-2xl font-extrabold text-rose-600 mt-1">{formatRM(totalSpending)}</div>
+                </div>
+                <div className="bg-white rounded-2xl p-4 border border-slate-200">
+                  <div className="text-xs font-bold text-slate-500">Net Cashflow</div>
+                  <div className="text-2xl font-extrabold text-slate-900 mt-1">{formatRM(totalIncome - totalSpending)}</div>
+                </div>
+              </div>
+
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-extrabold">Interactive Breakdown</h2>
+                  <button type="button" onClick={() => setChartPopup("overview")} className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-amber-300 text-xs font-extrabold">↗</button>
+                </div>
+                {renderOverviewDrilldownContent()}
+              </section>
+
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-base font-extrabold">Payment Method Breakdown ({selectedMonth})</h2>
+                  <button type="button" onClick={() => setChartPopup("payment")} className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-amber-300 text-xs font-extrabold">↗</button>
+                </div>
+                {renderPaymentDrilldownContent()}
+              </section>
+
+              {/* Budget Tracker */}
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">Budget Tracker ({selectedMonth})</h2>
+                    <p className="text-xs text-slate-500">
+                      Total budget is automatically summed from created category budgets. Excludes credit card payments, home loans, and rent.
+                    </p>
+                  </div>
+                  <button type="button" onClick={() => setShowBudgetTracker((v) => !v)} className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-bold text-slate-800">
+                    {showBudgetTracker ? "Hide Budget" : "Show Budget"}
+                  </button>
+                </div>
+
+                {showBudgetTracker && (
+                  <div className="space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs">
+                      <div>
+                        <span className="font-extrabold text-slate-700">Total Budget (from categories): </span>
+                        <span className="font-extrabold text-slate-900">{formatRM(effectiveTotalBudget)}</span>
+                      </div>
+                      <span className="font-bold text-slate-600">
+                        Tracked Spent {formatRM(budgetTrackedCategorySpend)} / {formatRM(effectiveTotalBudget)}{" "}
+                        {effectiveTotalBudget > 0 ? `(${((budgetTrackedCategorySpend / effectiveTotalBudget) * 100).toFixed(0)}%)` : ""}
+                      </span>
+                    </div>
+
+                    {/* Review summary: Housing & Rent + Credit Card Installment */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+                      <div className="p-3 rounded-xl bg-sky-50 border border-sky-200">
+                        <div className="font-bold text-sky-900">Housing &amp; Rent Review</div>
+                        <div className="font-extrabold text-slate-900 mt-0.5">
+                          Spend {formatRM(housingAndRentTotal.housingSpend)} + Charges {formatRM(housingAndRentTotal.propertyHousingCharges)}
+                        </div>
+                        <div className="text-[11px] text-sky-800 mt-0.5">
+                          Rent Income: {formatRM(housingAndRentTotal.rentIncome)} • Net: {formatRM(housingAndRentTotal.netHousingOutflow)}
+                        </div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-indigo-50 border border-indigo-200">
+                        <div className="font-bold text-indigo-900">CC Installment / EPP</div>
+                        <div className="font-extrabold text-slate-900 mt-0.5">{formatRM(creditCardInstallmentTotal)}</div>
+                        <div className="text-[11px] text-indigo-800 mt-0.5">Excluded from budget cap</div>
+                      </div>
+                      <div className="p-3 rounded-xl bg-amber-50 border border-amber-200">
+                        <div className="font-bold text-amber-900">Total Excluded from Budget</div>
+                        <div className="font-extrabold text-slate-900 mt-0.5">{formatRM(budgetPlusHousingAndCcTotal)}</div>
+                        <div className="text-[11px] text-amber-800 mt-0.5">
+                          Budget {formatRM(effectiveTotalBudget)} + Housing &amp; Rent + CC Installment
+                        </div>
+                      </div>
+                    </div>
+
+                    {effectiveTotalBudget > 0 && (
+                      <div className="w-full h-2.5 rounded-full bg-slate-100 overflow-hidden">
+                        <div
+                          className={`h-full transition-all ${budgetTrackedCategorySpend > effectiveTotalBudget ? "bg-rose-500" : "bg-emerald-500"}`}
+                          style={{ width: `${Math.min(100, (budgetTrackedCategorySpend / effectiveTotalBudget) * 100)}%` }}
+                        />
+                      </div>
+                    )}
+
+                    <form onSubmit={handleSaveCategoryBudget} className="flex flex-wrap items-center gap-2 p-3 rounded-xl bg-emerald-50/70 border border-emerald-200">
+                      <select value={budgetCatId} onChange={(e) => setBudgetCatId(e.target.value)} aria-label="Budget category" className="px-3 py-2 rounded-lg border border-emerald-300 bg-white text-xs font-semibold">
+                        {categories.map((c) => <option key={c.id} value={c.id}>{c.emoji} {c.name}</option>)}
+                      </select>
+                      <input type="number" step="0.01" min="0" value={budgetCatAmount} onChange={(e) => setBudgetCatAmount(e.target.value)} placeholder="Category limit (RM)" className="w-40 px-3 py-2 rounded-lg border border-emerald-300 bg-white text-xs font-semibold" />
+                      <button type="submit" className="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">+ Add / Update</button>
+                    </form>
+
+                    <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                      {categoryBudgetEntries.length === 0 ? (
+                        <div className="px-4 py-3 text-xs text-slate-400 bg-white">No category budgets set yet. Add a category budget above to build your total budget.</div>
+                      ) : (
+                        categoryBudgetEntries.map(([cid, limitVal]) => {
+                          const cat = categoryMap[cid] || { id: cid, name: cid, emoji: "📦" };
+                          const isExcludedCat = cid === "cc-installment" || cid === "housing";
+                          const spent = isExcludedCat
+                            ? 0
+                            : monthExpenses
+                                .filter((e) => e.categoryId === cid && !budgetExcludedExpenseIds.has(e.id))
+                                .reduce((s, e) => s + Number(e.amount || 0), 0);
+                          const limit = Number(limitVal) || 0;
+                          const pct = limit > 0 ? (spent / limit) * 100 : 0;
+                          return (
+                            <div key={cid} className="px-4 py-3 bg-white space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <span className="font-bold text-slate-900">
+                                  {cat.emoji} {cat.name}
+                                  {isExcludedCat && <span className="ml-1.5 text-[10px] font-semibold text-amber-700">(excluded from total budget)</span>}
+                                </span>
+                                <div className="flex items-center gap-3">
+                                  <span className={`font-extrabold ${!isExcludedCat && spent > limit ? "text-rose-600" : "text-slate-700"}`}>
+                                    {formatRM(spent)} / {formatRM(limit)} ({pct.toFixed(0)}%)
+                                  </span>
+                                  <button type="button" onClick={() => handleRemoveCategoryBudget(cid)} className="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold">Remove</button>
+                                </div>
+                              </div>
+                              <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                                <div className={`h-full ${!isExcludedCat && spent > limit ? "bg-rose-500" : "bg-emerald-500"}`} style={{ width: `${Math.min(100, pct)}%` }} />
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </section>
+
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-base font-extrabold">Transactions ({selectedMonth})</h2>
+                  <button type="button" onClick={() => setEntryFormOpen(true)} className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">
+                    ➕ Create Transaction
+                  </button>
+                </div>
+                {allMonthTransactions.length === 0 ? (
+                  <div className="px-4 py-6 text-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-xl">
+                    No transactions for {selectedMonth} yet. Click <strong>➕ Create Transaction</strong> to add one.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                    {allMonthTransactions.map((tx) => (
+                      <div key={`${tx._kind}-${tx.id}`} className="flex items-center justify-between px-4 py-3 text-sm bg-white">
+                        <div>
+                          <div className="font-semibold">{tx.note || tx._label}</div>
+                          <div className="text-xs text-slate-500">{tx.date} • {tx._label}{tx.paymentMethod ? ` • ${tx.paymentMethod}` : ""}{tx.issuanceBank ? ` (${tx.issuanceBank})` : ""}</div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className={`font-extrabold ${tx._color}`}>{formatRM(tx.amount)}</span>
+                          <button type="button" onClick={() => openEditTx(tx._kind, tx)} className="px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold">Edit</button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+
+              <section className="bg-white rounded-2xl p-5 border border-slate-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h2 className="text-base font-extrabold text-slate-900">Categories &amp; Payment Methods</h2>
+                    <p className="text-xs text-slate-500">Add, rename, recolor, or remove spending categories and payment methods anytime.</p>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { setEntryFormOpen(true); setShowCategoryManager(true); setShowPaymentManager(false); }}
+                      className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-xs font-extrabold text-slate-900"
+                    >
+                      🏷️ Manage Categories ({categories.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { setEntryFormOpen(true); setShowPaymentManager(true); setShowCategoryManager(false); }}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-xs font-extrabold text-indigo-950 border border-indigo-200"
+                    >
+                      💳 Manage Payment Methods ({paymentMethods.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setShowRecurringManager((v) => !v)}
+                      aria-expanded={showRecurringManager}
+                      className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold"
+                    >
+                      {showRecurringManager ? "Hide Recurring Editor" : `🔁 Edit Recurring Payments (${recurringItems.length})`}
+                    </button>
+                  </div>
+                </div>
+
+                {showRecurringManager && (
+                  <div className="pt-3 border-t border-slate-200 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <h3 className="text-sm font-extrabold text-indigo-950">Recurring Payments &amp; Installments Editor</h3>
+                        <p className="text-xs text-slate-500">Edit a single entry, update remaining months in a schedule inline, amend balance months remaining, or delete incorrect records.</p>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {[
+                          { id: "all", label: "All" },
+                          { id: "month", label: selectedMonth },
+                          { id: "cc", label: "CC Installments" },
+                          { id: "loan", label: "Home Loans" }
+                        ].map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setRecurringFilter(f.id)}
+                            className={`px-2.5 py-1 rounded-lg text-[11px] font-bold ${
+                              recurringFilter === f.id ? "bg-indigo-900 text-white" : "bg-indigo-50 text-indigo-900 border border-indigo-200"
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {filteredRecurringItems.length === 0 ? (
+                      <div className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3 border border-slate-200">
+                        No recurring or installment entries match this filter.
+                      </div>
+                    ) : (
+                      <div className="divide-y divide-indigo-100 bg-white rounded-xl border border-indigo-200 overflow-hidden">
+                        {filteredRecurringItems.map((item) => {
+                          const rowKey = `${item._kind}-${item.id}`;
+                          const isEditingSchedule = editingScheduleRow === rowKey;
+                          const isEditingBalance = editingBalanceRow === rowKey;
+                          const sourceArr = item._kind === "expense" ? vault.expenses : vault.propertyCharges;
+                          const remainingCount = item.scheduleId
+                            ? sourceArr.filter((r) => r.scheduleId === item.scheduleId && String(r.month || "") >= String(item.month || "")).length
+                            : 0;
+
+                          return (
+                            <div key={rowKey} className="px-3.5 py-2.5 space-y-2 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                  <div className="font-bold text-slate-900">
+                                    {item.note || item._typeLabel}{" "}
+                                    <span className="ml-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-900 text-[10px] font-extrabold">
+                                      {item._typeLabel}
+                                    </span>
+                                  </div>
+                                  <div className="text-[11px] text-slate-500">
+                                    {item.month} • {item.date} • {item.paymentMethod || "Cash"}
+                                    {item.tenureMonths > 1 ? ` • ${item.installmentIndex || 1}/${item.tenureMonths}` : ""}
+                                    {item.scheduleId ? ` • ${remainingCount} bal mo` : ""}
+                                  </div>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <span className="font-extrabold text-slate-900 mr-1">{formatRM(item.amount)}</span>
+                                  <button type="button" onClick={() => openEditTx(item._kind, item)} className="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 font-bold">
+                                    Edit Entry
+                                  </button>
+                                  {item.scheduleId && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingScheduleRow(isEditingSchedule ? null : rowKey);
+                                          setEditingBalanceRow(null);
+                                          setEditingScheduleAmount(String(item.amount ?? ""));
+                                        }}
+                                        className="px-2 py-1 rounded bg-indigo-50 hover:bg-indigo-100 text-indigo-950 border border-indigo-200 font-bold"
+                                      >
+                                        {isEditingSchedule ? "Cancel" : `Update ${item.month}+`}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setEditingBalanceRow(isEditingBalance ? null : rowKey);
+                                          setEditingScheduleRow(null);
+                                          setEditingBalanceMonths(String(remainingCount || 1));
+                                        }}
+                                        className="px-2 py-1 rounded bg-amber-50 hover:bg-amber-100 text-amber-950 border border-amber-200 font-bold"
+                                      >
+                                        {isEditingBalance ? "Cancel" : "Balance Months"}
+                                      </button>
+                                    </>
+                                  )}
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteTx(item._kind, item.id)}
+                                    className="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold"
+                                  >
+                                    Delete
+                                  </button>
+                                </div>
+                              </div>
+
+                              {isEditingSchedule && item.scheduleId && (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    handleUpdateRemainingScheduleAmount(item, editingScheduleAmount);
+                                  }}
+                                  className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-indigo-50/80 border border-indigo-200"
+                                >
+                                  <span className="text-[11px] font-bold text-indigo-950">
+                                    New amount for {item.month}+:
+                                  </span>
+                                  <input
+                                    type="text"
+                                    inputMode="decimal"
+                                    value={editingScheduleAmount}
+                                    onChange={(e) => setEditingScheduleAmount(e.target.value)}
+                                    className="w-32 px-2.5 py-1 rounded-lg border border-indigo-300 bg-white text-xs font-semibold"
+                                    required
+                                  />
+                                  <button type="submit" className="px-3 py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold">
+                                    Apply Remaining
+                                  </button>
+                                </form>
+                              )}
+
+                              {isEditingBalance && item.scheduleId && (
+                                <form
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    handleAmendBalanceMonths(item, editingBalanceMonths);
+                                  }}
+                                  className="flex flex-wrap items-center gap-2 p-2.5 rounded-xl bg-amber-50/90 border border-amber-200"
+                                >
+                                  <span className="text-[11px] font-bold text-amber-950">
+                                    Balance months from {item.month} (0 cancels remaining):
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="480"
+                                    value={editingBalanceMonths}
+                                    onChange={(e) => setEditingBalanceMonths(e.target.value)}
+                                    className="w-24 px-2.5 py-1 rounded-lg border border-amber-300 bg-white text-xs font-semibold"
+                                    required
+                                  />
+                                  <button type="submit" className="px-3 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-slate-950 text-[11px] font-extrabold">
+                                    Save Balance
+                                  </button>
+                                </form>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </section>
+            </div>
+          )}
+
+          {activeTab === "property" && (
+            <section className="bg-white rounded-2xl p-5 border border-slate-200 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-extrabold">Property Cashflow ({selectedMonth})</h2>
+                <button type="button" onClick={() => setChartPopup("property")} className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-amber-300 text-xs font-extrabold">↗</button>
+              </div>
+              {renderPropertyDrilldownContent()}
+            </section>
+          )}
+          {activeTab === "drive" && (
+            <section className="bg-white rounded-2xl p-5 border border-slate-200 space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={handleExportJson} className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">⬇ Download Backup JSON</button>
+                <button type="button" onClick={() => importInputRef.current?.click()} className="px-4 py-2.5 rounded-xl bg-slate-900 text-white text-xs font-extrabold">⬆ Upload / Restore JSON</button>
+                <input ref={importInputRef} type="file" accept="application/json" onChange={handleImportJson} className="hidden" />
+              </div>
+              {lastBackupAt && <p className="text-xs text-slate-500">Last exported: {new Date(lastBackupAt).toLocaleString()}</p>}
+              <div className="p-4 rounded-xl bg-indigo-50/70 border border-indigo-200 space-y-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <input type="text" value={driveClientId} onChange={(e) => setDriveClientId(e.target.value)} placeholder="Google OAuth Client ID" className="px-3 py-2 rounded-xl border border-indigo-300 bg-white text-xs font-semibold" />
+                  <input type="text" value={driveFolderId} onChange={(e) => setDriveFolderId(e.target.value)} placeholder="Optional Drive Folder ID" className="px-3 py-2 rounded-xl border border-indigo-300 bg-white text-xs font-semibold" />
+                </div>
+                <div className="flex flex-wrap gap-4 text-xs font-semibold text-indigo-950">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={autoCreateDriveFolder} onChange={(e) => setAutoCreateDriveFolder(e.target.checked)} className="rounded" />
+                    <span>Auto-create MyBelanja_Vault folder</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" checked={dailyAutoSync} onChange={(e) => setDailyAutoSync(e.target.checked)} className="rounded" />
+                    <span>Auto-sync once per day while app is open</span>
+                  </label>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" disabled={driveSyncBusy} onClick={() => handleConnectGoogleDrive(false)} className="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-60 text-white text-xs font-extrabold">
+                    {driveSyncBusy ? "Syncing..." : driveAccessToken ? "Sync Now" : "Connect Drive & Sync"}
+                  </button>
+                  <button type="button" disabled={driveSyncBusy || !driveAccessToken} onClick={handleRestoreFromDrive} className="px-4 py-2 rounded-xl bg-white hover:bg-slate-100 disabled:opacity-50 text-slate-900 border border-indigo-300 text-xs font-extrabold">
+                    Restore Latest from Drive
+                  </button>
+                  {driveAccessToken && (
+                    <button type="button" disabled={driveSyncBusy} onClick={() => handleConnectGoogleDrive(true)} className="px-3 py-2 rounded-xl bg-indigo-100 hover:bg-indigo-200 text-indigo-950 text-xs font-bold">
+                      Re-consent
+                    </button>
+                  )}
+                </div>
+                {driveStatus && <p className="text-xs font-semibold text-indigo-900">{driveStatus}</p>}
+              </div>
+            </section>
+          )}
+          {activeTab === "yearly" && (
+            <section className="bg-white rounded-2xl p-5 border border-slate-200 space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-base font-extrabold">Yearly Summary ({selectedYear})</h2>
+                <button type="button" onClick={() => setChartPopup("yearly")} className="px-2.5 py-1.5 rounded-xl bg-slate-900 text-amber-300 text-xs font-extrabold">↗</button>
+              </div>
+              {renderYearlyDrilldownContent()}
+            </section>
+          )}
+
+          {chartPopup && (
+            <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4" onClick={() => setChartPopup(null)}>
+              <div className="bg-white rounded-3xl w-full max-w-3xl max-h-[88vh] overflow-y-auto p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-extrabold">Drill-Down View ({selectedMonth})</h3>
+                  <button type="button" onClick={() => setChartPopup(null)} className="px-3 py-1.5 rounded-xl bg-slate-900 text-amber-300 text-xs font-extrabold">✕ Close</button>
+                </div>
+                {chartPopup === "overview" && renderOverviewDrilldownContent()}
+                {chartPopup === "payment" && renderPaymentDrilldownContent()}
+                {chartPopup === "property" && renderPropertyDrilldownContent()}
+                {chartPopup === "yearly" && renderYearlyDrilldownContent()}
+              </div>
+            </div>
+          )}
+
+          {editingTx && (
+            <div className="fixed inset-0 z-50 bg-slate-950/50 flex items-center justify-center p-4">
+              <form onSubmit={handleSaveEditTx} className="bg-white rounded-2xl p-5 w-full max-w-md shadow-xl border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-base font-extrabold">Edit Transaction</h3>
+                  <button type="button" onClick={() => setEditingTx(null)} className="text-xs font-bold text-slate-500">Close</button>
+                </div>
+                <input type="date" value={editingTx.date} onChange={(e) => setEditingTx((p) => ({ ...p, date: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" required />
+                <select value={editingTx.paymentMethod || DEFAULT_PAYMENT_METHODS[0]} onChange={(e) => setEditingTx((p) => ({ ...p, paymentMethod: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm bg-white">
+                  {paymentMethods.map((pm) => <option key={pm} value={pm}>{pm}</option>)}
+                </select>
+                {(() => {
+                  const pmLower = String(editingTx.paymentMethod || "").toLowerCase();
+                  if (pmLower !== "credit card" && pmLower !== "duitnow qr") return null;
+                  return (
+                    <label className="block space-y-1">
+                      <span className="text-xs font-bold text-indigo-900">
+                        {pmLower === "duitnow qr" ? "DuitNow QR Bank (Source / Issuing Bank)" : "Credit Card Issuing Bank"}
+                      </span>
+                      <select value={editingTx.issuanceBank || DEFAULT_ISSUANCE_BANKS[0]} onChange={(e) => setEditingTx((p) => ({ ...p, issuanceBank: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-indigo-300 text-sm bg-white">
+                        {issuanceBanks.map((b) => <option key={b} value={b}>{b}</option>)}
+                      </select>
+                    </label>
+                  );
+                })()}
+                <input type="text" value={editingTx.amount} onChange={(e) => setEditingTx((p) => ({ ...p, amount: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" required />
+                <input type="text" value={editingTx.note} onChange={(e) => setEditingTx((p) => ({ ...p, note: e.target.value }))} className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm" />
+                <div className="flex items-center justify-between pt-2">
+                  <button type="button" onClick={() => handleDeleteTx(editingTx.kind, editingTx.id)} className="px-3.5 py-2 rounded-xl bg-rose-50 text-rose-700 text-xs font-extrabold">Delete</button>
+                  <button type="submit" className="px-4 py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold">Save Changes</button>
+                </div>
+              </form>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    ReactDOM.createRoot(document.getElementById("root")).render(
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
+    );
+  </script>
+</body>
+</html>
